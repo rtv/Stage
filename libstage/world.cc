@@ -808,6 +808,7 @@ RaytraceResult World::Raytrace(const Ray &r)
   double ycrossx(0), ycrossy(0);
   double distX(0), distY(0);
   bool calculatecrossings(true);
+  bool along_x(true); // check if we iterate along X
 
   // Stage spends up to 95% of its time in this loop! It would be
   // neater with more function calls encapsulating things, but even
@@ -853,10 +854,10 @@ RaytraceResult World::Raytrace(const Ray &r)
             result.mod = &block->group->mod;
             result.color = result.mod->GetColor();
 
-            if (ax > ay) // faster than the equivalent hypot() call
-              result.range = fabs((globx - startx) / cosa) / ppm;
+            if (along_x)
+              result.range = fabs((globx - startx) / cosa) / ppm; // we crossed vertical line
             else
-              result.range = fabs((globy - starty) / sina) / ppm;
+              result.range = fabs((globy - starty) / sina) / ppm; // we crossed horizontal line
 
             return result;
           }
@@ -865,12 +866,14 @@ RaytraceResult World::Raytrace(const Ray &r)
         // increment our cell in the correct direction
         if (exy < 0) // we're iterating along X
         {
+          along_x = true;
           globx += sx; // global coordinate
           exy += by;
           c += sx; // move the cell left or right
           cx += sx; // cell coordinate for bounds checking
         } else // we're iterating along Y
         {
+          along_x = false;
           globy += sy; // global coordinate
           exy -= bx;
           c += sy * REGIONWIDTH; // move the cell up or down
@@ -937,6 +940,8 @@ RaytraceResult World::Raytrace(const Ray &r)
         distY -= distX;
         distX = xjumpdist;
 
+        along_x = true;
+
         // rt_candidate_cells.push_back( point_int_t( xcrossx, xcrossy ));
       } else // crossing a region boundary up or down
       {
@@ -952,6 +957,8 @@ RaytraceResult World::Raytrace(const Ray &r)
 
         distX -= distY;
         distY = yjumpdist;
+
+        along_x = false;
 
         // rt_candidate_cells.push_back( point_int_t( ycrossx, ycrossy ));
       }
