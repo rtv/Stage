@@ -66,9 +66,8 @@ private:
     Node(Pose pose, double value = 0) : pose(pose), value(value), edges() {}
     ~Node()
     {
-      FOR_EACH (it, edges) {
-        delete *it;
-      }
+      for (Edge *e : edges)
+        delete e;
     }
 
     void AddEdge(Edge *edge)
@@ -87,9 +86,8 @@ private:
     Graph() {}
     ~Graph()
     {
-      FOR_EACH (it, nodes) {
-        delete *it;
-      }
+      for (Node *n : nodes)
+        delete n;
     }
 
     void AddNode(Node *node) { nodes.push_back(node); }
@@ -103,9 +101,8 @@ private:
     void Draw() const
     {
       glPointSize(3);
-      FOR_EACH (it, nodes) {
-        (*it)->Draw();
-      }
+      for (const Node *n : nodes)
+        n->Draw();
     }
 
     bool GoodDirection(const Pose &pose, meters_t range, radians_t &heading_result)
@@ -119,8 +116,7 @@ private:
       Node *best_node = NULL;
 
       // find the closest node
-      FOR_EACH (it, nodes) {
-        Node *node = *it;
+      for (Node *node : nodes) {
         double dist = hypot(node->pose.x - pose.x, node->pose.y - pose.y);
 
         // if it's in range, and either its the first we have found,
@@ -375,9 +371,6 @@ public:
 
     if (!graphp) // no plan cached
     {
-      static float misses = 0;
-      misses++;
-
       std::vector<ast::point_t> path;
       bool result = ast::astar(map_data, map_width, map_height, start, goal, path);
 
@@ -409,12 +402,9 @@ public:
 
       CachePlan(start, goal, graphp);
     } else {
-      static float hits = 0;
-      hits++;
       // puts( "FOUND CACHED PLAN" );
     }
 
-    // printf( "hits/misses %.2f\n", hits/misses );
     // pthread_mutex_unlock( &planner_mutex );
   }
 
@@ -832,9 +822,9 @@ void Robot::Node::Draw() const
   // glEnd();
 
   glBegin(GL_LINES);
-  FOR_EACH (it, edges) {
+  for (const Edge *e : edges) {
     glVertex2f(pose.x, pose.y);
-    glVertex2f((*it)->to->pose.x, (*it)->to->pose.y);
+    glVertex2f(e->to->pose.x, e->to->pose.y);
   }
   glEnd();
 }

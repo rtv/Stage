@@ -233,8 +233,6 @@ void ModelRanger::Sensor::Update(ModelRanger *mod)
   intensities.resize(sample_count);
   bearings.resize(sample_count);
 
-  // printf( "update sensor, has ranges size %u\n", (unsigned int)ranges.size()
-  // );
   // make the first and last rays exactly at the extremes of the FOV
   const double sample_incr(fov / std::max(sample_count - 1, (unsigned int)1));
 
@@ -250,13 +248,27 @@ void ModelRanger::Sensor::Update(ModelRanger *mod)
   // set up a ray to trace
   Ray ray(mod, rayorg, range.max, ranger_match, NULL, true);
 
-  // trace the ray, incrementing its heading for each sample
+  // Maintain (sina, cosa) of the ray heading via rotation-by-sample_incr
+  // recurrence so that Raytrace doesn't compute sin/cos per sample.
+  //   sin(a+d) = sin(a)·cos(d) + cos(a)·sin(d)
+  //   cos(a+d) = cos(a)·cos(d) - sin(a)·sin(d)
+  // Drift accumulates as O(N·ε), negligible for typical N (tens to hundreds).
+  double sina(sin(ray.origin.a));
+  double cosa(cos(ray.origin.a));
+  const double sind(sin(sample_incr));
+  const double cosd(cos(sample_incr));
+
   for (size_t t(0); t < sample_count; t++) {
-    float savedAngle = ray.origin.a;
-    float distortedAngle = ray.origin.a + sample_incr * angle_noise * simpleNoise() * 0.5;
-    ray.origin.a = distortedAngle;
-    const RaytraceResult res = mod->world->Raytrace(ray);
-    ray.origin.a = savedAngle;
+    RaytraceResult res;
+    if (angle_noise != 0.0) {
+      // Per-sample angle perturbation. Linear approximation:
+      //   sin(a+δ) ≈ sin(a)+δ·cos(a),  cos(a+δ) ≈ cos(a)-δ·sin(a)
+      // accurate to O(δ²); δ is at most a few mrad for realistic noise.
+      const double delta(sample_incr * angle_noise * simpleNoise() * 0.5);
+      res = mod->world->Raytrace(ray, sina + delta * cosa, cosa - delta * sina);
+    } else {
+      res = mod->world->Raytrace(ray, sina, cosa);
+    }
 
     /// Apply noise only if it is in valid range
     if (res.range < this->range.max)
@@ -268,7 +280,13 @@ void ModelRanger::Sensor::Update(ModelRanger *mod)
     intensities[t] = res.mod ? res.mod->vis.ranger_return : 0.0;
     bearings[t] = start_angle + ((double)t) * sample_incr;
 
-    // point the ray to the next angle:
+    // Advance (sina, cosa) by sample_incr for the next sample
+    const double next_sina(sina * cosd + cosa * sind);
+    const double next_cosa(cosa * cosd - sina * sind);
+    sina = next_sina;
+    cosa = next_cosa;
+
+    // keep ray.origin.a in sync; Raytrace stores result.pose = r.origin on hit
     ray.origin.a += sample_incr;
   }
 }

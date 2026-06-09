@@ -109,12 +109,10 @@ int FiducialUpdate(ModelFiducial *fid, robot_t *robot)
 
   robot->closest = NULL;
 
-  FOR_EACH (it, fid->GetFiducials()) {
-    ModelFiducial::Fiducial *other = &(*it);
-
-    if (other->range < dist) {
-      dist = other->range;
-      robot->closest = other;
+  for (ModelFiducial::Fiducial &other : fid->GetFiducials()) {
+    if (other.range < dist) {
+      dist = other.range;
+      robot->closest = &other;
     }
   }
 

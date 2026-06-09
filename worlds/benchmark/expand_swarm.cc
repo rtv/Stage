@@ -61,12 +61,9 @@ int RangerUpdate(ModelRanger *rgr, robot_t *robot)
 
   const std::vector<ModelRanger::Sensor> &sensors = rgr->GetSensors();
 
-  FOR_EACH (it, sensors) {
-    const ModelRanger::Sensor &s = *it;
+  for (const ModelRanger::Sensor &s : sensors) {
     dx += s.ranges[0] * cos(s.pose.a);
     dy += s.ranges[0] * sin(s.pose.a);
-
-    // printf( "sensor %d angle= %.2f\n", s, rgr->sensors[s].pose.a );
   }
 
   if ((dx == 0) || (dy == 0))

@@ -139,6 +139,8 @@ World::World(const std::string &,
       // protected
       cb_list(), extent(), graphics(false), option_table(), powerpack_list(), quit_time(0),
       ray_list(), sim_time(0), superregions(), updates(0), wf(NULL), paused(false),
+      override_threads_(-1), override_quit_time_sec_(-1.0),
+      override_interval_sim_ms_(-1.0), dump_poses_on_quit_(false),
       event_queues(1), // use 1 thread by default
       pending_update_callbacks(), active_energy(), active_velocity(),
       sim_interval(1e5), // 100 msec has proved a good default
@@ -420,6 +422,16 @@ void World::LoadWorldPostHook()
   this->sim_interval = 1e3 * wf->ReadFloat(0, "interval_sim", this->sim_interval / 1e3);
 
   this->worker_threads = wf->ReadInt(0, "threads", this->worker_threads);
+
+  // Apply command-line overrides AFTER reading the worldfile, so the
+  // CLI takes precedence. Negative values mean "leave as-is".
+  if (override_quit_time_sec_ >= 0)
+    this->quit_time = (usec_t)(million * override_quit_time_sec_);
+  if (override_interval_sim_ms_ >= 0)
+    this->sim_interval = (usec_t)(1e3 * override_interval_sim_ms_);
+  if (override_threads_ >= 0)
+    this->worker_threads = override_threads_;
+
   if (this->worker_threads < 1) {
     PRINT_WARN("threads set to <1. Forcing to 1");
     this->worker_threads = 1;
@@ -621,8 +633,27 @@ bool World::Update()
 
   // puts( "World::Update()" );
 
-  if (PastQuitTime() || World::quit_all || this->quit)
+  if (PastQuitTime() || World::quit_all || this->quit) {
+    if (dump_poses_on_quit_) {
+      // Deterministic dump for byte-identical regression checks. Sort
+      // by token so ASLR / std::set pointer ordering doesn't affect
+      // output. Pair this flag with --seed and --threads 1 for full
+      // determinism.
+      std::vector<Model *> sorted_mods(models.begin(), models.end());
+      std::sort(sorted_mods.begin(), sorted_mods.end(),
+                [](const Model *a, const Model *b) {
+                  return std::string(a->Token()) < std::string(b->Token());
+                });
+      fprintf(stderr, "DUMP_BEGIN\n");
+      for (Model *m : sorted_mods) {
+        Pose p = m->GetGlobalPose();
+        fprintf(stderr, "%s %.10f %.10f %.10f %.10f\n", m->Token(),
+                p.x, p.y, p.z, p.a);
+      }
+      fprintf(stderr, "DUMP_END\n");
+    }
     return true;
+  }
 
   if (show_clock && ((this->updates % show_clock_interval) == 0)) {
     printf("\r[Stage: %s]", ClockString().c_str());
@@ -781,8 +812,22 @@ RaytraceResult World::Raytrace(const Pose &gpose,
 
 RaytraceResult World::Raytrace(const Ray &r)
 {
-  // rt_cells.clear();
-  // rt_candidate_cells.clear();
+  // Wrapper that computes sin/cos from r.origin.a once and delegates.
+  // The fast path (Raytrace(const Ray&, double, double)) is what Sensor
+  // ::Update uses to avoid a sincos per sample within a scan.
+  const double angle(r.origin.a == 0.0 ? 1e-12 : r.origin.a);
+  return Raytrace(r, sin(angle), cos(angle));
+}
+
+RaytraceResult World::Raytrace(const Ray &r, double sina, double cosa)
+{
+  // Preserve the original 0-angle guard semantics: when sin(a) is
+  // exactly 0, nudge it so tana = sina/cosa is finite-nonzero. (Without
+  // this, yjumpx = sy*W/0 trips a divide-by-zero in the region-jump
+  // setup. The original code did this by nudging the angle before
+  // calling sin/cos; we do the same on the result.)
+  if (sina == 0.0)
+    sina = 1e-12;
 
   // initialize result for return
   RaytraceResult result(r.origin, NULL, Color(), r.range);
@@ -795,10 +840,6 @@ RaytraceResult World::Raytrace(const Ray &r)
   const double startx(globx);
   const double starty(globy);
 
-  // eliminate a potential divide by zero
-  const double angle(r.origin.a == 0.0 ? 1e-12 : r.origin.a);
-  const double sina(sin(angle));
-  const double cosa(cos(angle));
   const double tana(sina / cosa); // approximately tan(angle) but faster
 
   // the x and y components of the ray (these need to be doubles, or a

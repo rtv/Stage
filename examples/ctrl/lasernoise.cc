@@ -26,9 +26,8 @@ int RangerUpdate(ModelRanger *mod, void *)
   // get the data
   std::vector<meters_t> &scan = mod->GetSensorsMutable()[0].ranges;
 
-  if (scan.size() > 0)
-    FOR_EACH (it, scan)
-      *it *= simple_normal_deviate(1.0, DEVIATION);
+  for (meters_t &r : scan)
+    r *= simple_normal_deviate(1.0, DEVIATION);
 
   return 0; // run again
 }

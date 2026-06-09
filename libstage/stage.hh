@@ -879,6 +879,18 @@ subclasses. */
 
   static const int DEFAULT_PPM = 50; //<! default resolution in pixels per meter
 
+  // --- Command-line overrides applied by main.cc before Load() ---
+  // Set negative / false to mean "use worldfile value as-is". Load()
+  // applies these AFTER reading the worldfile so they take precedence.
+  int override_threads_;          ///< -1 = no override
+  double override_quit_time_sec_; ///< <0 = no override; otherwise quit at this many simulated seconds
+  double override_interval_sim_ms_; ///< <0 = no override; otherwise sim_interval in ms
+  bool dump_poses_on_quit_;       ///< if true, print global poses to stderr at quit_time
+  void SetOverrideThreads(int n) { override_threads_ = n; }
+  void SetOverrideQuitTime(double sec) { override_quit_time_sec_ = sec; }
+  void SetOverrideIntervalSim(double ms) { override_interval_sim_ms_ = ms; }
+  void SetDumpPosesOnQuit(bool b) { dump_poses_on_quit_ = b; }
+
   /** Attach a callback function, to be called with the argument at
 the end of a complete update step */
   void AddUpdateCallback(world_callback_t cb, void *user);
@@ -941,6 +953,12 @@ grid pixels */
 
   /** trace a ray. */
   RaytraceResult Raytrace(const Ray &ray);
+
+  /** trace a ray with caller-supplied (sina, cosa). Avoids a redundant
+      sincos pair inside the inner loop when the caller can maintain the
+      pair more cheaply — e.g. ranger sensors walking an arithmetic
+      progression of sample angles. */
+  RaytraceResult Raytrace(const Ray &ray, double sina, double cosa);
 
   RaytraceResult Raytrace(const Pose &pose, const meters_t range, const ray_test_func_t func,
                           const Model *finder, const void *arg, const bool ztest);
@@ -1702,8 +1720,12 @@ public:
     {
       if (callback == other.callback)
         return (arg < other.arg);
-      // else
-      return callback < other.callback;
+      // ordered comparison of raw function pointers is UB per the C++
+      // standard but well-defined as integer comparison on every
+      // platform Stage runs on. cast through uintptr_t to silence
+      // -Wordered-compare-function-pointers and document intent.
+      return reinterpret_cast<uintptr_t>(callback)
+             < reinterpret_cast<uintptr_t>(other.callback);
     }
 
     /** for searching in a sorted container */
@@ -2200,15 +2222,37 @@ model has no parent */
   Model *Parent() const { return this->parent; }
   /** Returns a pointer to the world that contains this model */
   World *GetWorld() const { return this->world; }
+
   /** return the root model of the tree containing this model */
-  Model *Root() { return (parent ? parent->Root() : this); }
+  Model *Root()
+  {
+    Model *m = this;
+    while (m->parent)
+      m = m->parent;
+    return m;
+  }
+  const Model *Root() const
+  {
+    const Model *m = this;
+    while (m->parent)
+      m = m->parent;
+    return m;
+  }
+
   bool IsAntecedent(const Model *testmod) const;
 
   /** returns true if model [testmod] is a descendent of this model */
   bool IsDescendent(const Model *testmod) const;
 
-  /** returns true if model [testmod] is a descendent or antecedent of this model */
-  bool IsRelated(const Model *testmod) const;
+  /** Returns true iff [testmod] is a descendent or antecedent of this
+      model, or is this model itself. Implemented as a root-equality
+      check: two models in a forest are related iff they share a root. */
+  bool IsRelated(const Model *testmod) const
+  {
+    if (this == testmod)
+      return true;
+    return Root() == testmod->Root();
+  }
 
   /** get the pose of a model in the global CS */
   Pose GetGlobalPose() const;

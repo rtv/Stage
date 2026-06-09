@@ -444,27 +444,10 @@ bool Model::IsDescendent(const Model *testmod) const
   return false;
 }
 
-bool Model::IsRelated(const Model *that) const
-{
-  // is it me?
-  if (this == that)
-    return true;
-
-  // wind up to top-level object
-  const Model *candidate = this;
-  while (candidate->parent) {
-    // shortcut out if we found it on the way up the tree
-    if (candidate->parent == that)
-      return true;
-
-    candidate = candidate->parent;
-  }
-
-  // we got to our root, so recurse down the tree
-  return candidate->IsDescendent(that);
-  // TODO: recursive solution is costing us 3% of all compute time! try an
-  // iterative solution?
-}
+// IsRelated is defined inline in stage.hh — it's the hot-path callee
+// (from ranger_match, fiducial, blob, bumper) so we let the inliner
+// reach it across translation units. Body uses Root() to do a
+// constant-cost root-equality check; doesn't call IsDescendent at all.
 
 point_t Model::LocalToGlobal(const point_t &pt) const
 {
