@@ -735,8 +735,7 @@ Model *World::GetModel(const std::string &name) const
 {
   PRINT_DEBUG1("looking up model name %s in models_by_name", name.c_str());
 
-  std::map<std::string, Model *>::const_iterator it(models_by_name.find(name));
-
+  auto it = models_by_name.find(name);
   if (it == models_by_name.end()) {
     PRINT_WARN1("lookup of model name %s: no matching name", name.c_str());
     return NULL;
@@ -1137,9 +1136,7 @@ inline SuperRegion *World::GetSuperRegion(const point_int_t &org)
 {
   SuperRegion *sr(NULL);
 
-  // I despise some STL syntax sometimes...
-  std::map<point_int_t, SuperRegion *>::iterator it(superregions.find(org));
-
+  auto it = superregions.find(org);
   if (it != superregions.end())
     sr = it->second;
 

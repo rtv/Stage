@@ -52,6 +52,7 @@
 #include <iostream>
 #include <list>
 #include <map>
+#include <unordered_map>
 #include <queue>
 #include <set>
 #include <vector>
@@ -493,6 +494,26 @@ public:
   bool operator==(const point_int_t &other) const { return ((x == other.x) && (y == other.y)); }
 };
 
+} // namespace Stg
+
+// std::hash specialization so point_int_t can key std::unordered_map.
+// Pack the two int32s into a uint64 then run splitmix64's mix step —
+// branchless, distributes adjacent coords across distant buckets.
+namespace std {
+template <> struct hash<Stg::point_int_t> {
+  size_t operator()(const Stg::point_int_t &p) const noexcept
+  {
+    uint64_t k = (uint64_t)(uint32_t)p.x | ((uint64_t)(uint32_t)p.y << 32);
+    k ^= k >> 33;
+    k *= 0xff51afd7ed558ccdULL;
+    k ^= k >> 33;
+    return (size_t)k;
+  }
+};
+} // namespace std
+
+namespace Stg {
+
 /** create an array of 4 points containing the corners of a unit
       square.  */
 point_t *unit_square_points_create();
@@ -792,7 +813,7 @@ private:
   std::set<Model *> models;
 
   /** pointers to the models that make up the world, indexed by name. */
-  std::map<std::string, Model *> models_by_name;
+  std::unordered_map<std::string, Model *> models_by_name;
 
   /** pointers to the models that make up the world, indexed by worldfile entry index */
   std::map<int, Model *> models_by_wfentity;
@@ -843,8 +864,10 @@ quickly finding nearby fidcucials */
   unsigned int worker_threads; ///< the number of worker threads to use
 
 protected:
-  std::list<std::pair<world_callback_t, void *> >
-      cb_list; ///< List of callback functions and arguments
+  // Vector of (callback, user_arg) pairs. Iterated every World::Update;
+  // removals shift the tail but the list is typically tiny (a handful
+  // of entries from controllers that register callbacks).
+  std::vector<std::pair<world_callback_t, void *>> cb_list;
   bounds3d_t extent; ///< Describes the 3D volume of the world
   bool graphics; ///< true iff we have a GUI
 
@@ -855,7 +878,11 @@ protected:
   usec_t quit_time;
   std::list<float *> ray_list; ///< List of rays traced for debug visualization
   usec_t sim_time; ///< the current sim time in this world in microseconds
-  std::map<point_int_t, SuperRegion *> superregions;
+  // Hash map: lookup happens inside the raytrace inner loop every time
+  // a ray crosses a SuperRegion boundary. Iteration order is unused by
+  // libstage proper (only debug-drawing in worldgui.cc iterates it,
+  // order-agnostic).
+  std::unordered_map<point_int_t, SuperRegion *> superregions;
 
   uint64_t updates; ///< the number of simulated time steps executed so far
   Worldfile *wf; ///< If set, points to the worldfile used to create this world
