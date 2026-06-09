@@ -162,9 +162,9 @@ int Stg::polys_from_image_file(const std::string &filename,
 
   std::multimap<point_t, point_t> mmap;
 
-  FOR_EACH (it, edges) {
+  for (const std::vector<uint32_t> &edge : edges) {
     // fill a multimap with start-point / end-point pairs.
-    std::pair<point_t, point_t> p(point_t((*it)[0], (*it)[1]), point_t((*it)[2], (*it)[3]));
+    std::pair<point_t, point_t> p(point_t(edge[0], edge[1]), point_t(edge[2], edge[3]));
     mmap.insert(p);
   }
 

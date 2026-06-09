@@ -35,9 +35,9 @@ Block::~Block()
 
 void Block::Translate(double x, double y)
 {
-  FOR_EACH (it, pts) {
-    it->x += x;
-    it->y += y;
+  for (point_t &pt : pts) {
+    pt.x += x;
+    pt.y += y;
   }
 
   group->BuildDisplayList();
@@ -52,11 +52,11 @@ double Block::CenterY()
   double min = billion;
   double max = -billion;
 
-  FOR_EACH (it, pts) {
-    if (it->y > max)
-      max = it->y;
-    if (it->y < min)
-      min = it->y;
+  for (const point_t &pt : pts) {
+    if (pt.y > max)
+      max = pt.y;
+    if (pt.y < min)
+      min = pt.y;
   }
 
   // return the value half way between max and min
@@ -72,11 +72,11 @@ double Block::CenterX()
   double min = billion;
   double max = -billion;
 
-  FOR_EACH (it, pts) {
-    if (it->x > max)
-      max = it->x;
-    if (it->x < min)
-      min = it->x;
+  for (const point_t &pt : pts) {
+    if (pt.x > max)
+      max = pt.x;
+    if (pt.x < min)
+      min = pt.x;
   }
 
   // return the value half way between maxx and min
@@ -118,11 +118,11 @@ void Block::AppendTouchingModels(std::set<Model *> &touchers)
   unsigned int layer = group->mod.world->updates % 2;
 
   // for every cell we are rendered into
-  FOR_EACH (cell_it, rendered_cells[layer])
+  for (Cell *cell : rendered_cells[layer])
     // for every block rendered into that cell
-    FOR_EACH (block_it, (*cell_it)->GetBlocks(layer)) {
-      if (!group->mod.IsRelated(&(*block_it)->group->mod))
-        touchers.insert(&(*block_it)->group->mod);
+    for (Block *block : cell->GetBlocks(layer)) {
+      if (!group->mod.IsRelated(&block->group->mod))
+        touchers.insert(&block->group->mod);
     }
 }
 
@@ -140,10 +140,9 @@ Model *Block::TestCollision()
     unsigned int layer = group->mod.world->updates % 2;
 
     // for every cell we may be rendered into
-    FOR_EACH (cell_it, rendered_cells[layer]) {
+    for (Cell *cell : rendered_cells[layer]) {
       // for every block rendered into that cell
-      FOR_EACH (block_it, (*cell_it)->GetBlocks(layer)) {
-        Block *testblock = *block_it;
+      for (Block *testblock : cell->GetBlocks(layer)) {
         Model *testmod = &testblock->group->mod;
 
         // printf( "   testing block %p of model %s\n", testblock,
@@ -182,8 +181,8 @@ void Block::Map(unsigned int layer)
 
 void Block::UnMap(unsigned int layer)
 {
-  FOR_EACH (it, rendered_cells[layer])
-    (*it)->RemoveBlock(this, layer);
+  for (Cell *cell : rendered_cells[layer])
+    cell->RemoveBlock(this, layer);
 
   rendered_cells[layer].clear();
 }
@@ -272,8 +271,8 @@ void Block::DrawTop()
   // extent
 
   glBegin(GL_POLYGON);
-  FOR_EACH (it, pts)
-    glVertex3f(it->x, it->y, local_z.max);
+  for (const point_t &pt : pts)
+    glVertex3f(pt.x, pt.y, local_z.max);
   glEnd();
 }
 
@@ -282,9 +281,9 @@ void Block::DrawSides()
   // construct a strip that wraps around the polygon
   glBegin(GL_QUAD_STRIP);
 
-  FOR_EACH (it, pts) {
-    glVertex3f(it->x, it->y, local_z.max);
-    glVertex3f(it->x, it->y, local_z.min);
+  for (const point_t &pt : pts) {
+    glVertex3f(pt.x, pt.y, local_z.max);
+    glVertex3f(pt.x, pt.y, local_z.min);
   }
   // close the strip
   glVertex3f(pts[0].x, pts[0].y, local_z.max);
@@ -295,8 +294,8 @@ void Block::DrawSides()
 void Block::DrawFootPrint()
 {
   glBegin(GL_POLYGON);
-  FOR_EACH (it, pts)
-    glVertex2f(it->x, it->y);
+  for (const point_t &pt : pts)
+    glVertex2f(pt.x, pt.y);
   glEnd();
 }
 

@@ -245,8 +245,7 @@ void SuperRegion::DrawVoxels(unsigned int layer) const
               const GLfloat xx(p + (x << RBITS));
               const GLfloat yy(q + (y << RBITS));
 
-              FOR_EACH (it, blocks) {
-                Block *block = *it;
+              for (Block *block : blocks) {
                 Color c = block->group->mod.GetColor();
 
                 const std::vector<GLfloat> v =

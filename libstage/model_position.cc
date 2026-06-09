@@ -545,6 +545,7 @@ void ModelPosition::Move(void)
   const Pose startpose(pose);
 
   pose = newpose; // do the move provisionally - we might undo it below
+  InvalidateGlobalPose(); // local pose changed; descendants too
 
   const unsigned int layer(world->UpdateCount() % 2);
   // @todo th
@@ -556,6 +557,7 @@ void ModelPosition::Move(void)
     // put things back the way they were
     // this is expensive, but it happens _very_ rarely for most people
     pose = startpose;
+    InvalidateGlobalPose(); // pose reverted; cache stale again
     UnMapWithChildren(layer);
     MapWithChildren(layer);
 
@@ -765,8 +767,8 @@ void ModelPosition::WaypointVis::Visualize(Model *mod, Camera *cam)
 
   // draw waypoints
   glLineWidth(3);
-  FOR_EACH (it, waypoints)
-    it->Draw();
+  for (const Waypoint &wp : waypoints)
+    wp.Draw();
   glLineWidth(1);
 
   // draw lines connecting the waypoints

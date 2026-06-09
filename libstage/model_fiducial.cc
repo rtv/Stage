@@ -279,11 +279,11 @@ void ModelFiducial::Update(void)
   //	printf( "cand sz %lu\n", nearby.size() );
 
   // create sets sorted by x and y position
-  FOR_EACH (it, nearby)
-    AddModelIfVisible(*it);
+  for (Model *m : nearby)
+    AddModelIfVisible(m);
 #else
-  FOR_EACH (it, world->models_with_fiducials)
-    AddModelIfVisible(*it);
+  for (Model *m : world->models_with_fiducials)
+    AddModelIfVisible(m);
 
 #endif
 
@@ -336,9 +336,7 @@ void ModelFiducial::DataVisualize(Camera *cam)
     glLineStipple(1, 0x00FF);
 
     // draw lines to the fiducials
-    FOR_EACH (it, fiducials) {
-      Fiducial &fid = *it;
-
+    for (Fiducial &fid : fiducials) {
       double dx = fid.range * cos(fid.bearing);
       double dy = fid.range * sin(fid.bearing);
 

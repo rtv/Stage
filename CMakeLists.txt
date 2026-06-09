@@ -1,4 +1,4 @@
-cmake_minimum_required( VERSION 2.8.7 FATAL_ERROR )
+cmake_minimum_required( VERSION 3.5...3.31 FATAL_ERROR )
 PROJECT(Stage)
 
 SET( V_MAJOR 4 )
@@ -50,11 +50,16 @@ endif( PROJECT_OS_OSX)
 
 #####################################
 # Build type cflags
-SET (OPTIMIZE "-O2")
+SET (OPTIMIZE "-O3 -march=native -flto")
 
 SET (CMAKE_CXX_FLAGS_RELEASE "${FORCE_ARCH} ${OPTIMIZE} -DNDEBUG ${WALL}" CACHE INTERNAL "CXX Flags for release" FORCE)
 SET (CMAKE_CXX_FLAGS_DEBUG "-ggdb  ${FORCE_ARCH} ${WALL} -DDEBUG" CACHE INTERNAL "CXX Flags for debug" FORCE)
 SET (CMAKE_CXX_FLAGS_PROFILE "-ggdb -pg  ${FORCE_ARCH} ${WALL}" CACHE INTERNAL "CXX Flags for profile" FORCE)
+
+# LTO must also be passed at link time.
+SET (CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -flto")
+SET (CMAKE_SHARED_LINKER_FLAGS "${CMAKE_SHARED_LINKER_FLAGS} -flto")
+SET (CMAKE_MODULE_LINKER_FLAGS "${CMAKE_MODULE_LINKER_FLAGS} -flto")
 
 #####################################
 # Set the default build type

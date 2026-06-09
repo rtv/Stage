@@ -191,8 +191,8 @@ void World::Run()
 {
   // first check whether there is a single gui world
   bool found_gui = false;
-  FOR_EACH (world_it, world_set) {
-    found_gui |= (*world_it)->IsGUI();
+  for (World *w : world_set) {
+    found_gui |= w->IsGUI();
   }
   if (found_gui && (world_set.size() != 1)) {
     PRINT_WARN("When using the GUI only a single world can be simulated.");
@@ -217,18 +217,25 @@ bool World::UpdateAll()
 {
   bool quit(true);
 
-  FOR_EACH (world_it, World::world_set) {
-    if ((*world_it)->Update() == false)
+  for (World *w : World::world_set) {
+    if (w->Update() == false)
       quit = false;
   }
 
   return quit;
 }
 
+// Defined here (one TU): default 0 means "main thread"; workers set their
+// own index in update_thread_entry below.
+thread_local int Stg::stage_thread_id = 0;
+
 void *World::update_thread_entry(std::pair<World *, int> *thread_info)
 {
   World *world(thread_info->first);
   const int thread_instance(thread_info->second);
+
+  // Tag this worker so GetGlobalPose's cache-write path knows to skip it.
+  Stg::stage_thread_id = thread_instance;
 
   // printf( "thread ID %d waiting for mutex\n", thread_instance );
 
@@ -456,17 +463,17 @@ void World::LoadWorldPostHook()
   }
 
   // call all controller init functions
-  FOR_EACH (it, models) {
-    (*it)->blockgroup.CalcSize();
-    (*it)->UnMap(); // clears both layers
-    (*it)->Map(); // maps both layers
+  for (Model *mod : models) {
+    mod->blockgroup.CalcSize();
+    mod->UnMap(); // clears both layers
+    mod->Map(); // maps both layers
 
     // to here
   }
 
   // the world is all done - run any init code for user's controllers
-  FOR_EACH (it, models)
-    (*it)->InitControllers();
+  for (Model *mod : models)
+    mod->InitControllers();
 
   putchar('\n');
 }
@@ -476,8 +483,8 @@ void World::UnLoad()
   if (wf)
     delete wf;
 
-  FOR_EACH (it, children)
-    delete (*it);
+  for (Model *child : children)
+    delete child;
   children.clear();
 
   models_by_name.clear();
@@ -531,8 +538,8 @@ int World::RemoveUpdateCallback(world_callback_t cb, void *user)
 {
   std::pair<world_callback_t, void *> p(cb, user);
 
-  FOR_EACH (it, cb_list) {
-    if ((*it) == p) {
+  for (auto it = cb_list.begin(); it != cb_list.end(); ++it) {
+    if (*it == p) {
       cb_list.erase(it);
       break;
     }
@@ -568,11 +575,17 @@ void World::CallUpdateCallbacks()
   // int)cbcount,update_cb_count );
 
   assert(update_cb_count >= cbcount);
+  (void)cbcount; // silence unused-but-set warning in NDEBUG builds
 
-  // world callbacks
-  FOR_EACH (it, cb_list) {
-    if (((*it).first)(this, (*it).second))
+  // world callbacks. Drop any whose callback returns true (signalling it
+  // wishes to be removed). Old FOR_EACH expansion did `it = erase(it)`
+  // and then `++it` at the top of the next iteration, which silently
+  // skipped the element after every erase. Fix by advancing manually.
+  for (auto it = cb_list.begin(); it != cb_list.end(); ) {
+    if (it->first(this, it->second))
       it = cb_list.erase(it);
+    else
+      ++it;
   }
 }
 
@@ -608,7 +621,6 @@ bool World::Update()
 
   // puts( "World::Update()" );
 
-  // if we've run long enough, exit
   if (PastQuitTime() || World::quit_all || this->quit)
     return true;
 
@@ -623,9 +635,9 @@ bool World::Update()
   models_with_fiducials_byx.clear();
   models_with_fiducials_byy.clear();
 
-  FOR_EACH (it, models_with_fiducials) {
-    models_with_fiducials_byx.insert(*it);
-    models_with_fiducials_byy.insert(*it);
+  for (Model *m : models_with_fiducials) {
+    models_with_fiducials_byx.insert(m);
+    models_with_fiducials_byy.insert(m);
   }
 
   // printf( "x %lu y %lu\n", models_with_fiducials_byy.size(),
@@ -644,8 +656,8 @@ bool World::Update()
 
   // update the position of all position models based on their velocity
   // while sensor models are running in other threads
-  FOR_EACH (it, active_velocity)
-    (*it)->Move();
+  for (ModelPosition *mp : active_velocity)
+    mp->Move();
 
   pthread_mutex_lock(&sync_mutex);
   // wait for all the last update job to complete - it will
@@ -667,22 +679,25 @@ bool World::Update()
   // world callbacks
   CallUpdateCallbacks();
 
-  FOR_EACH (it, active_energy)
-    (*it)->UpdateCharge();
+  for (Model *m : active_energy)
+    m->UpdateCharge();
 
   ++updates;
 
   return false;
 }
 
-unsigned int World::GetEventQueue(Model *) const
+unsigned int World::GetEventQueue(Model *mod) const
 {
-  // todo: there should be a policy that works faster than random, but
-  // random should do a good core load balancing.
-
+  // Sticky per-model assignment. random() % worker_threads gave good
+  // average load balance but two downsides: random() takes a process-wide
+  // lock on some libcs, and each model's events bounced across workers,
+  // killing per-model cache locality (block lists, rendered_cells, etc.).
+  // Model ids are allocated sequentially so id % worker_threads is a
+  // deterministic round-robin across newly created models.
   if (worker_threads < 1)
     return 0;
-  return ((random() % worker_threads) + 1);
+  return ((mod->id % worker_threads) + 1);
 }
 
 Model *World::GetModel(const std::string &name) const
@@ -698,6 +713,13 @@ Model *World::GetModel(const std::string &name) const
     return it->second; // the Model*
 }
 
+// ray_list is a debug-visualization sink that may be touched from worker
+// threads (Raytrace runs on workers when thread_safe sensors call it).
+// Push and clear race on std::list without external sync; protect with
+// a mutex. Contention is non-existent unless a controller explicitly
+// records rays, so this is essentially free.
+static pthread_mutex_t s_ray_list_mutex = PTHREAD_MUTEX_INITIALIZER;
+
 void World::RecordRay(double x1, double y1, double x2, double y2)
 {
   float *drawpts(new float[4]);
@@ -705,16 +727,20 @@ void World::RecordRay(double x1, double y1, double x2, double y2)
   drawpts[1] = y1;
   drawpts[2] = x2;
   drawpts[3] = y2;
+  pthread_mutex_lock(&s_ray_list_mutex);
   ray_list.push_back(drawpts);
+  pthread_mutex_unlock(&s_ray_list_mutex);
 }
 
 void World::ClearRays()
 {
+  pthread_mutex_lock(&s_ray_list_mutex);
   // destroy the C arrays first
-  FOR_EACH (it, ray_list)
-    delete[] * it;
+  for (float *pts : ray_list)
+    delete[] pts;
 
   ray_list.clear();
+  pthread_mutex_unlock(&s_ray_list_mutex);
 }
 
 // Perform multiple raytraces evenly spaced over an angular field of view
@@ -838,8 +864,7 @@ RaytraceResult World::Raytrace(const Ray &r)
       // while within the bounds of this region and while some ray remains
       // we'll tweak the cell pointer directly to move around quickly
       while ((cx >= 0) && (cx < REGIONWIDTH) && (cy >= 0) && (cy < REGIONWIDTH) && n > 0) {
-        FOR_EACH (it, c->blocks[layer]) {
-          Block *block(*it);
+        for (Block *block : c->blocks[layer]) {
           assert(block);
 
           // skip if not in the right z range

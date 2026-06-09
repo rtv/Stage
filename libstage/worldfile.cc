@@ -224,10 +224,10 @@ bool Worldfile::WarnUnused()
 {
   bool unused = false;
 
-  FOR_EACH (it, properties) {
-    if (!it->second->used) {
+  for (auto &kv : properties) {
+    if (!kv.second->used) {
       PRINT_WARN3("worldfile %s:%d : property [%s] is defined but not used", this->filename.c_str(),
-                  it->second->line, it->second->name.c_str());
+                  kv.second->line, kv.second->name.c_str());
       unused = true;
     }
   }
@@ -925,13 +925,13 @@ void Worldfile::DumpTokens()
   printf("\n## begin tokens\n");
   printf("## %4d : ", line);
 
-  FOR_EACH (it, tokens)
+  for (const CToken &tok : tokens)
   // for (int i = 0; i < this->token_count; i++)
   {
-    if (it->value[0] == '\n')
-      printf("[\\n]\n## %4d : %02d ", ++line, it->include);
+    if (tok.value[0] == '\n')
+      printf("[\\n]\n## %4d : %02d ", ++line, tok.include);
     else
-      printf("[%s] ", it->value.c_str());
+      printf("[%s] ", tok.value.c_str());
   }
   printf("\n");
   printf("## end tokens\n");
@@ -1229,10 +1229,10 @@ void Worldfile::DumpMacros()
 {
   printf("\n## begin macros\n");
 
-  FOR_EACH (it, macros)
+  for (auto &kv : macros)
   // for (int i = 0; i < this->macro_count; i++)
   {
-    CMacro *macro = &(it->second); // this->macros + i;
+    CMacro *macro = &(kv.second); // this->macros + i;
 
     printf("## [%s][%s]", macro->macroname.c_str(), macro->entityname.c_str());
     for (int j = macro->starttoken; j <= macro->endtoken; j++) {
@@ -1327,8 +1327,8 @@ void Worldfile::DumpEntities()
 {
   printf("\n## begin entities\n");
 
-  FOR_EACH (it, properties)
-    PrintProp(it->first.c_str(), it->second);
+  for (auto &kv : properties)
+    PrintProp(kv.first.c_str(), kv.second);
 
   printf("## end entities\n");
 }
@@ -1337,8 +1337,8 @@ void Worldfile::DumpEntities()
 // Clear the property list
 void Worldfile::ClearProperties()
 {
-  FOR_EACH (it, properties)
-    delete it->second;
+  for (auto &kv : properties)
+    delete kv.second;
   properties.clear();
 }
 

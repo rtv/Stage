@@ -105,7 +105,7 @@ ModelRanger::ModelRanger(World *world, Model *parent, const std::string &type)
  PRINT_DEBUG2("Constructing ModelRanger %u (%s)\n", id, type.c_str());
 
  // assert that Update() is reentrant for this derived model
- thread_safe = false; // false avoids a race condition in current release of stageros. later releases will fix this.
+ thread_safe = true; // experiment: rangers run on worker threads
 
   this->SetColor(RANGER_CONFIG_COLOR);
 
@@ -169,19 +169,36 @@ static bool ranger_match(Model *hit, const Model *finder, const void *dummy)
   return ((!hit->IsRelated(finder)) && (sgn(hit->vis.ranger_return) != -1));
 }
 
-// Returns random numbers in range [-1.0, 1.0)
+#include <random>
+
+// Per-thread PRNG for ranger noise. ModelRanger ran on the main thread
+// until thread_safe became true; now Sensor::Update runs on worker
+// threads. The old code used rand() and a function-static Box-Muller
+// spare — both unsafe under concurrent calls. Each worker thread gets
+// its own RNG seeded from the thread index so streams are decorrelated
+// but reproducible across runs.
+static std::mt19937 &ranger_rng()
+{
+  static thread_local std::mt19937 rng(
+      static_cast<uint32_t>(0xC0FFEEu ^ (Stg::stage_thread_id * 0x9E3779B9u)));
+  return rng;
+}
+
+// Returns random numbers in range [-1.0, 1.0). Matches the old
+// rand()%1000 quantization to keep the noise distribution unchanged.
 double simpleNoise()
 {
-  return 2 * (rand() % 1000 * 0.001 - 0.5);
+  std::uniform_int_distribution<int> d(0, 999);
+  return 2 * (d(ranger_rng()) * 0.001 - 0.5);
 }
 
 #define TWO_PI (M_PI + M_PI)
-// Returns gaussian noise
-// taken from http://en.wikipedia.org/wiki/Box%E2%80%93Muller_transform
+// Box-Muller gaussian noise. The spare-result state is thread_local
+// because Sensor::Update is invoked concurrently from worker threads.
 template <class Scalar_t> Scalar_t generateGaussianNoise(Scalar_t variance)
 {
-  static bool haveSpare = false;
-  static Scalar_t rand1, rand2;
+  static thread_local bool haveSpare = false;
+  static thread_local Scalar_t rand1, rand2;
 
   if (haveSpare) {
     haveSpare = false;
@@ -190,11 +207,12 @@ template <class Scalar_t> Scalar_t generateGaussianNoise(Scalar_t variance)
 
   haveSpare = true;
 
-  rand1 = rand() / ((Scalar_t)RAND_MAX);
+  std::uniform_real_distribution<Scalar_t> d(0, 1);
+  rand1 = d(ranger_rng());
   if (rand1 < 1e-100)
     rand1 = 1e-100;
   rand1 = -2 * log(rand1);
-  rand2 = (rand() / ((Scalar_t)RAND_MAX)) * TWO_PI;
+  rand2 = d(ranger_rng()) * TWO_PI;
 
   return sqrt(variance * rand1) * cos(rand2);
 }
@@ -202,8 +220,8 @@ template <class Scalar_t> Scalar_t generateGaussianNoise(Scalar_t variance)
 void ModelRanger::Update(void)
 {
   // raytrace new range data for all sensors
-  FOR_EACH (it, sensors)
-    it->Update(this);
+  for (Sensor &s : sensors)
+    s.Update(this);
 
   Model::Update();
 }
@@ -356,11 +374,11 @@ void ModelRanger::Sensor::Visualize(ModelRanger::Vis *vis, ModelRanger *rgr) con
     glBegin( GL_POLYGON );
     glVertex2f( 0,0 );
     
-    FOR_EACH( it, verts )
-      glVertex2f( it->x, it->y );
-    
-    glVertex2f( 0,0 );    
-    glEnd();	
+    for (const glpoint_t &pt : verts)
+      glVertex2f( pt.x, pt.y );
+
+    glVertex2f( 0,0 );
+    glEnd();
     
     rgr->PopColor();
     glDepthMask(GL_TRUE);
@@ -371,8 +389,8 @@ void ModelRanger::Sensor::Visualize(ModelRanger::Vis *vis, ModelRanger *rgr) con
     glPointSize(2);
 
     glBegin( GL_POINTS );
-    FOR_EACH( it, verts )
-      glVertex2f( it->x, it->y );
+    for (const glpoint_t &pt : verts)
+      glVertex2f( pt.x, pt.y );
     glEnd();
       
     rgr->PopColor();
@@ -424,8 +442,8 @@ void ModelRanger::Vis::Visualize(Model *mod, Camera *cam)
 
   const std::vector<Sensor> &sensors(ranger->GetSensors());
 
-  FOR_EACH (it, sensors)
-    it->Visualize(this, ranger);
+  for (const Sensor &s : sensors)
+    s.Visualize(this, ranger);
 
   const size_t sensor_count = sensors.size();
 

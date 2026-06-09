@@ -36,15 +36,14 @@ int Model::CallCallbacks(callback_type_t type)
 
   set<cb_t> &callset = callbacks[type];
 
-  FOR_EACH (it, callset) {
-    const cb_t &cba = *it;
+  for (const cb_t &cba : callset) {
     // callbacks return true if they should be cancelled
     if ((cba.callback)(this, cba.arg))
       doomed.push_back(cba);
   }
 
-  FOR_EACH (it, doomed)
-    callset.erase(*it);
+  for (const cb_t &cba : doomed)
+    callset.erase(cba);
 
   // return the number of callbacks remaining for this address. Useful
   // for detecting when there are none.

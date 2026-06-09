@@ -217,9 +217,7 @@ Model *Canvas::getModel(int x, int y)
 
   // render all top-level, draggable models in a color that is their
   // id
-  FOR_EACH (it, world->World::children) {
-    Model *mod = (*it);
-
+  for (Model *mod : world->World::children) {
     if (mod->gui.move) {
       uint8_t rByte, gByte, bByte, aByte;
       uint32_t modelId = mod->id;
@@ -458,8 +456,7 @@ int Canvas::handle(int event)
         double x, y, z;
         CanvasToWorld(Fl::event_x(), Fl::event_y(), &x, &y, &z);
         // move all selected models to the mouse pointer
-        FOR_EACH (it, selected_models) {
-          Model *mod = *it;
+        for (Model *mod : selected_models) {
           mod->AddToPose(x - sx, y - sy, 0, 0);
         }
       } else {
@@ -477,8 +474,7 @@ int Canvas::handle(int event)
       // rotate all selected models
 
       if (selected_models.size()) {
-        FOR_EACH (it, selected_models) {
-          Model *mod = *it;
+        for (Model *mod : selected_models) {
           mod->AddToPose(0, 0, 0, 0.05 * (dx + dy));
         }
       } else {
@@ -684,8 +680,8 @@ void Canvas::DrawFloor()
 
 void Canvas::DrawBlocks()
 {
-  FOR_EACH (it, models_sorted)
-    (*it)->DrawBlocksTree();
+  for (Model *mod : models_sorted)
+    mod->DrawBlocksTree();
 }
 
 void Canvas::DrawBoundingBoxes()
@@ -707,8 +703,7 @@ void Canvas::resetCamera()
   float max_x = 0, max_y = 0, min_x = 0, min_y = 0;
 
   // TODO take orrientation ( `a' ) and geom.pose offset into consideration
-  FOR_EACH (it, world->World::children) {
-    Model *ptr = (*it);
+  for (Model *ptr : world->World::children) {
     Pose pose = ptr->GetPose();
     Geom geom = ptr->GetGeom();
 
@@ -880,8 +875,8 @@ void Canvas::renderFrame()
   if (showFootprints) {
     glDisable(GL_DEPTH_TEST); // using alpha blending
 
-    FOR_EACH (it, models_sorted)
-      (*it)->DrawTrailFootprint();
+    for (Model *mod : models_sorted)
+      mod->DrawTrailFootprint();
 
     glEnable(GL_DEPTH_TEST);
   }
@@ -890,19 +885,19 @@ void Canvas::renderFrame()
     glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
     glBegin(GL_TRIANGLES);
 
-    FOR_EACH (it, models_sorted)
-      (*it)->DrawFlagList();
+    for (Model *mod : models_sorted)
+      mod->DrawFlagList();
 
     glEnd();
   }
 
   if (showTrailArrows)
-    FOR_EACH (it, models_sorted)
-      (*it)->DrawTrailArrows();
+    for (Model *mod : models_sorted)
+      mod->DrawTrailArrows();
 
   if (showTrailRise)
-    FOR_EACH (it, models_sorted)
-      (*it)->DrawTrailBlocks();
+    for (Model *mod : models_sorted)
+      mod->DrawTrailBlocks();
 
   if (showBlocks)
     DrawBlocks();
@@ -913,8 +908,8 @@ void Canvas::renderFrame()
   // TODO - finish this properly
   // LISTMETHOD( models_sorted, Model*, DrawWaypoints );
 
-  FOR_EACH (it, selected_models)
-    (*it)->DrawSelected();
+  for (Model *mod : selected_models)
+    mod->DrawSelected();
 
   // useful debug - puts a point at the origin of each model
   // for( GList* it = world->World::children; it; it=it->next )
@@ -924,11 +919,11 @@ void Canvas::renderFrame()
   if (world->sim_time > 0) {
     if (showData) {
       if (!visualizeAll) {
-        FOR_EACH (it, world->World::children)
-          (*it)->DataVisualizeTree(current_camera);
+        for (Model *mod : world->World::children)
+          mod->DataVisualizeTree(current_camera);
       } else if (selected_models.size() > 0) {
-        FOR_EACH (it, selected_models)
-          (*it)->DataVisualizeTree(current_camera);
+        for (Model *mod : selected_models)
+          mod->DataVisualizeTree(current_camera);
       } else if (last_selection) {
         last_selection->DataVisualizeTree(current_camera);
       }
@@ -936,8 +931,8 @@ void Canvas::renderFrame()
   }
 
   if (showGrid)
-    FOR_EACH (it, models_sorted)
-      (*it)->DrawGrid();
+    for (Model *mod : models_sorted)
+      mod->DrawGrid();
 
   if (showStatus) {
     glPushMatrix();
@@ -945,8 +940,8 @@ void Canvas::renderFrame()
     if (camera.pitch() == 0 && !pCamOn)
       glTranslatef(0, 0, 0.1);
 
-    FOR_EACH (it, models_sorted)
-      (*it)->DrawStatusTree(&camera);
+    for (Model *mod : models_sorted)
+      mod->DrawStatusTree(&camera);
 
     glPopMatrix();
   }
@@ -954,8 +949,7 @@ void Canvas::renderFrame()
   if (world->ray_list.size() > 0) {
     glDisable(GL_DEPTH_TEST);
     PushColor(0, 0, 0, 0.5);
-    FOR_EACH (it, world->ray_list) {
-      float *pts = *it;
+    for (float *pts : world->ray_list) {
       glBegin(GL_LINES);
       glVertex2f(pts[0], pts[1]);
       glVertex2f(pts[2], pts[3]);

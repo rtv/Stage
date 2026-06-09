@@ -235,6 +235,7 @@ Model::Model(World *world, Model *parent, const std::string &type, const std::st
       geom(), has_default_block(true), id(Model::count++), interval((usec_t)1e5), // 100msec
       interval_energy((usec_t)1e5), // 100msec
       last_update(0), log_state(false), map_resolution(0.1), mass(0), parent(parent), pose(),
+      cached_global_pose(), global_pose_dirty(true),
       power_pack(NULL), pps_charging(), rastervis(), rebuild_displaylist(true), say_string(),
       stack_children(true), stall(false), subs(0), thread_safe(false), trail(20),
       trail_index(0),  trail_interval(10), type(type), event_queue_num(0), used(false), watts(0.0), watts_give(0.0),
@@ -435,8 +436,8 @@ bool Model::IsDescendent(const Model *testmod) const
   if (this == testmod)
     return true;
 
-  FOR_EACH (it, children)
-    if ((*it)->IsDescendent(testmod))
+  for (const Model *child : children)
+    if (child->IsDescendent(testmod))
       return true;
 
   // neither mod nor a child of this matches testmod
@@ -495,8 +496,8 @@ void Model::MapWithChildren(unsigned int layer)
   Map(layer);
 
   // recursive call for all the model's children
-  FOR_EACH (it, children)
-    (*it)->MapWithChildren(layer);
+  for (Model *child : children)
+    child->MapWithChildren(layer);
 }
 
 void Model::MapFromRoot(unsigned int layer)
@@ -509,8 +510,8 @@ void Model::UnMapWithChildren(unsigned int layer)
   UnMap(layer);
 
   // recursive call for all the model's children
-  FOR_EACH (it, children)
-    (*it)->UnMapWithChildren(layer);
+  for (Model *child : children)
+    child->UnMapWithChildren(layer);
 }
 
 void Model::UnMapFromRoot(unsigned int layer)
@@ -553,8 +554,8 @@ void Model::Print(char *prefix) const
 
   printf("%s:%s\n", world->Token(), Token());
 
-  FOR_EACH (it, children)
-    (*it)->Print(prefix);
+  for (Model *child : children)
+    child->Print(prefix);
 }
 
 const char *Model::PrintWithPose() const
@@ -622,8 +623,8 @@ void Model::CallUpdateCallbacks(void)
 meters_t Model::ModelHeight() const
 {
   meters_t m_child = 0; // max size of any child
-  FOR_EACH (it, children)
-    m_child = std::max(m_child, (*it)->ModelHeight());
+  for (const Model *child : children)
+    m_child = std::max(m_child, child->ModelHeight());
 
   // height of model + max( child height )
   return geom.size.z + m_child;
@@ -668,8 +669,8 @@ Model *Model::TestCollision()
   Model *hitmod(blockgroup.TestCollision());
 
   if (hitmod == NULL)
-    FOR_EACH (it, children) {
-      hitmod = (*it)->TestCollision();
+    for (Model *child : children) {
+      hitmod = child->TestCollision();
       if (hitmod)
         break;
     }
@@ -692,16 +693,15 @@ void Model::UpdateCharge()
   if (watts_give > 0) // transmission to other powerpacks max rate
   {
     // detach charger from all the packs charged last time
-    FOR_EACH (it, pps_charging)
-      (*it)->ChargeStop();
+    for (PowerPack *pp : pps_charging)
+      pp->ChargeStop();
     pps_charging.clear();
 
     // run through and update all appropriate touchers
     std::set<Model *> touchers;
     AppendTouchingModels(touchers);
 
-    FOR_EACH (it, touchers) {
-      Model *toucher = (*it);
+    for (Model *toucher : touchers) {
       PowerPack *hispp = toucher->FindPowerPack();
 
       if (hispp && toucher->watts_take > 0.0) {
@@ -747,8 +747,8 @@ Model *Model::GetUnsubscribedModelOfType(const std::string &type) const
     return const_cast<Model *>(this); // discard const
 
   // this model is no use. try children recursively
-  FOR_EACH (it, children) {
-    Model *found = (*it)->GetUnsubscribedModelOfType(type);
+  for (const Model *child : children) {
+    Model *found = child->GetUnsubscribedModelOfType(type);
     if (found)
       return found;
   }
@@ -783,8 +783,8 @@ Model *Model::GetUnusedModelOfType(const std::string &type)
   }
 
   // this model is no use. try children recursively
-  FOR_EACH (it, children) {
-    Model *found = (*it)->GetUnusedModelOfType(type);
+  for (Model *child : children) {
+    Model *found = child->GetUnusedModelOfType(type);
     if (found)
       return found;
   }
@@ -799,8 +799,8 @@ kg_t Model::GetTotalMass() const
 {
   kg_t sum = mass;
 
-  FOR_EACH (it, children)
-    sum += (*it)->GetTotalMass();
+  for (const Model *child : children)
+    sum += child->GetTotalMass();
 
   return sum;
 }
@@ -829,6 +829,9 @@ void Model::BecomeParentOf(Model *child)
     world->RemoveChild(child);
 
   child->parent = this;
+
+  // child's ancestor chain changed: its global pose may differ.
+  child->InvalidateGlobalPose();
 
   this->AddChild(child);
 
@@ -910,8 +913,7 @@ void Model::RasterVis::Visualize(Model *mod, Camera *cam)
     glPointSize(4);
     glBegin(GL_POINTS);
 
-    FOR_EACH (it, pts) {
-      point_t &pt = *it;
+    for (point_t &pt : pts) {
       glVertex2f(pt.x, pt.y);
 
       char buf[128];
@@ -1075,6 +1077,12 @@ void Model::SetGeom(const Geom &val)
   // printf( "model %s SetGeom size [%.3f %.3f %.3f]\n", Token(), geom.size.x,
   // geom.size.y, geom.size.z );
 
+  // Changing geom.size.z shifts every child's global pose via the
+  // stack_children offset. Invalidate descendants. (This model's own
+  // global pose, which doesn't depend on geom.size.z, may also change
+  // via geom.pose in callers that use it; safest to invalidate self too.)
+  InvalidateGlobalPose();
+
   NeedRedraw();
 
   MapWithChildren(0);
@@ -1189,6 +1197,10 @@ int Model::SetParent(Model *newparent)
   // link from the model to its new parent
   this->parent = newparent;
 
+  // Parent pointer changed: the entire ancestor chain feeding our
+  // global pose has changed. Invalidate self and descendants.
+  InvalidateGlobalPose();
+
   if (newparent)
     newparent->AddChild(this);
   else
@@ -1201,20 +1213,56 @@ int Model::SetParent(Model *newparent)
   return 0; // ok
 }
 
-// get the model's position in the global frame
+// Recursively mark this model and its descendants as having a stale
+// cached_global_pose. Called from every code path that mutates local
+// pose, parent pointer, or any parent's geom.size.z (which feeds the
+// child's global pose via stack_children).
+void Model::InvalidateGlobalPose()
+{
+  // Release-store: any pose write the calling thread did before this
+  // call is published to threads that subsequently see dirty == true.
+  global_pose_dirty.store(true, std::memory_order_release);
+
+  for (Model *child : children)
+    child->InvalidateGlobalPose();
+}
+
+// Returns the model's pose in the global frame.
+//
+// Fast path (main thread, cache clean): return cached_global_pose.
+// Fast path (worker thread, cache clean): return cached_global_pose.
+// Slow path: recompute by walking ancestors. Only the main thread writes
+// the cache back; workers never write, eliminating any data race on the
+// Pose fields. A worker that reads a stale "clean" flag may use a slightly
+// older cached value, which is at worst equivalent to reading a one-tick-
+// old pose — the existing two-layer cell-map design already commits us to
+// that semantics for the same reason.
 Pose Model::GetGlobalPose() const
 {
-  // if I'm a top level model, my global pose is my local pose
-  if (parent == NULL)
-    return pose;
+  // Acquire-load: if false, any writes that preceded the cache update
+  // (in the main thread that set dirty=false after writing) are visible.
+  if (!global_pose_dirty.load(std::memory_order_acquire))
+    return cached_global_pose;
 
-  // otherwise
-  Pose global_pose = parent->GetGlobalPose() + pose;
+  // dirty: recompute
+  Pose gp;
+  if (parent == NULL) {
+    gp = pose;
+  } else {
+    gp = parent->GetGlobalPose() + pose;
+    if (parent->stack_children)
+      gp.z += parent->geom.size.z;
+  }
 
-  if (parent->stack_children) // should we be on top of our parent?
-    global_pose.z += parent->geom.size.z;
-
-  return global_pose;
+  // Only the main thread writes the cache. Workers leave the dirty flag
+  // alone so the next reader still recomputes.
+  if (Stg::stage_thread_id == 0) {
+    cached_global_pose = gp;
+    // Release-store the clean flag so other threads that subsequently
+    // see dirty == false also see the new cached_global_pose.
+    global_pose_dirty.store(false, std::memory_order_release);
+  }
+  return gp;
 }
 
 // set the model's pose in the local frame
@@ -1225,10 +1273,9 @@ void Model::SetPose(const Pose &newpose)
     pose = newpose;
     pose.a = normalize(pose.a);
 
-    //       if( isnan( pose.a ) )
-    // 		  printf( "SetPose bad angle %s [%.2f %.2f %.2f %.2f]\n",
-    // 					 token, pose.x, pose.y, pose.z, pose.a
-    // );
+    // Local pose changed => this model's and every descendant's
+    // cached global pose are now stale.
+    InvalidateGlobalPose();
 
     NeedRedraw();
 

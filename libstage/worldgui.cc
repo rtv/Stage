@@ -331,8 +331,8 @@ void WorldGui::LoadWorldGuiPostHook(usec_t load_start_time)
       label((caption_prefix + ": " + wf->filename).c_str());
     }
 
-    FOR_EACH (it, option_table) {
-      (*it)->Load(wf, window_section);
+    for (Option *opt : option_table) {
+      opt->Load(wf, window_section);
     }
 
     // check if we want to follow a particular model
@@ -392,8 +392,8 @@ bool WorldGui::Save(const char *filename)
 
     canvas->Save(wf, window_section);
 
-    FOR_EACH (it, option_table)
-      (*it)->Save(wf, window_section);
+    for (Option *opt : option_table)
+      opt->Save(wf, window_section);
   }
 
   return World::Save(filename);
@@ -423,9 +423,9 @@ bool WorldGui::Update()
   // inherit
   const bool done = World::Update();
 
-    FOR_EACH (it, active_velocity)
-      if ((*it)->trail.size() > 0 && updates % (*it)->trail_interval == 0)
-      (*it)->UpdateTrail();
+    for (ModelPosition *mp : active_velocity)
+      if (mp->trail.size() > 0 && updates % mp->trail_interval == 0)
+      mp->UpdateTrail();
 
   if (done) {
     quit_time = 0; // allows us to continue by un-pausing
@@ -489,8 +489,8 @@ void WorldGui::DrawOccupancy() const
 
   //  unsigned int layer( updates % 2 );
 
-  FOR_EACH (it, superregions)
-    it->second->DrawOccupancy();
+  for (auto &kv : superregions)
+    kv.second->DrawOccupancy();
 
   // 	 {
 
@@ -504,8 +504,8 @@ void WorldGui::DrawVoxels() const
 {
   unsigned int layer(updates % 2);
 
-  FOR_EACH (it, superregions)
-    it->second->DrawVoxels(layer);
+  for (auto &kv : superregions)
+    kv.second->DrawVoxels(layer);
 }
 
 void WorldGui::windowCb(Fl_Widget *, WorldGui *wg)
@@ -881,8 +881,8 @@ bool WorldGui::closeWindowQuery()
 
 void WorldGui::DrawBoundingBoxTree()
 {
-  FOR_EACH (it, World::children)
-    (*it)->DrawBoundingBoxTree();
+  for (Model *child : World::children)
+    child->DrawBoundingBoxTree();
 }
 
 void WorldGui::PushColor(Color col)

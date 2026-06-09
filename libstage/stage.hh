@@ -47,6 +47,7 @@
 
 // C++ libs
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <iostream>
 #include <list>
@@ -90,6 +91,11 @@ typedef Model *(*creator_t)(World *, Model *, const std::string &type);
 /** Initialize the Stage library. Stage will parse the argument
       array looking for parameters in the conventional way. */
 void Init(int *argc, char **argv[]);
+
+/** Per-thread id: 0 = main thread, >0 = worker thread index (1..worker_threads).
+    Set by World::update_thread_entry on each worker; defaults to 0 elsewhere.
+    Used by GetGlobalPose to decide whether to write the cache (main only). */
+extern thread_local int stage_thread_id;
 
 /** returns true iff Stg::Init() has been called. */
 bool InitDone();
@@ -568,16 +574,14 @@ int polys_from_image_file(const std::string &filename, std::vector<std::vector<p
   */
 typedef bool (*ray_test_func_t)(Model *candidate, const Model *finder, const void *arg);
 
-/// STL container iterator macros - __typeof is a gcc extension, so
-/// this could be an issue one day.
-#define VAR(V, init) __typeof(init) V = (init)
-
-//#define FOR_EACH(I,C) for(VAR(I,(C).begin());I!=(C).end();++I)
-
-// NOTE:
-// this version assumes the container is not modified in the loop,
-// which I think is true everywhere it is used in Stage
-#define FOR_EACH(I, C) for (VAR(I, (C).begin()), ite = (C).end(); (I) != ite; ++(I))
+// Old STL-iteration macros FOR_EACH and VAR have been retired in
+// favour of C++11 range-based for. Use:
+//   for (T *x : container)           // for std::*<T*>
+//   for (const T &x : container)     // for read-only iteration of std::*<T>
+//   for (T &x : container)           // for mutable iteration of std::*<T>
+//   for (auto &kv : map_thing)       // for std::map<K, V>
+// When the iterator itself is needed (e.g. erase-during-loop), write
+// the explicit form.
 
 /** wrapper for Erase-Remove method of removing all instances of thing from container
    */
@@ -1805,6 +1809,16 @@ offset of its local coordinate system wrt that its parent. */
   /** The pose of the model in it's parents coordinate frame, or the
 global coordinate frame is the parent is NULL. */
   Pose pose;
+
+  /** Cached result of GetGlobalPose(). Invalid when global_pose_dirty
+      is true. Only the main thread writes; workers read the cache when
+      valid or recompute (without writing) when dirty. */
+  mutable Pose cached_global_pose;
+  mutable std::atomic<bool> global_pose_dirty;
+
+  /** Recursively mark this model and all descendants' global-pose cache
+      as dirty. Called whenever a pose-changing operation occurs. */
+  void InvalidateGlobalPose();
 
   /** Optional attached PowerPack, defaults to NULL */
   PowerPack *power_pack;

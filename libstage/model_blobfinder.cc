@@ -120,9 +120,14 @@ void ModelBlobfinder::ModelBlobfinder::AddColor(Color col)
 /** Stop tracking blobs with this color */
 void ModelBlobfinder::RemoveColor(Color col)
 {
-  FOR_EACH (it, colors) {
-    if ((*it) == col)
+  // Old FOR_EACH form had two latent bugs: the cached `end()` became
+  // dangling after vector erase, and the `++it` step skipped the
+  // element following each erase. Advance manually.
+  for (auto it = colors.begin(); it != colors.end(); ) {
+    if (*it == col)
       it = colors.erase(it);
+    else
+      ++it;
   }
 }
 

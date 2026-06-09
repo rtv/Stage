@@ -34,16 +34,16 @@ void BlockGroup::Clear()
 
 void BlockGroup::AppendTouchingModels(std::set<Model *> &v)
 {
-  FOR_EACH (it, blocks)
-    it->AppendTouchingModels(v);
+  for (Block &blk : blocks)
+    blk.AppendTouchingModels(v);
 }
 
 Model *BlockGroup::TestCollision()
 {
   Model *hitmod = NULL;
 
-  FOR_EACH (it, blocks)
-    if ((hitmod = it->TestCollision()))
+  for (Block &blk : blocks)
+    if ((hitmod = blk.TestCollision()))
       break; // bail on the earliest collision
 
   return hitmod; // NULL if no collision
@@ -57,23 +57,23 @@ bounds3d_t BlockGroup::BoundingBox() const
   minx = miny = minz = billion;
   maxx = maxy = maxz = -billion;
 
-  FOR_EACH (it, blocks) {
+  for (const Block &blk : blocks) {
     // examine all the points in the polygon
-    FOR_EACH (pit, it->pts) {
-      if (pit->x < minx)
-        minx = pit->x;
-      if (pit->y < miny)
-        miny = pit->y;
-      if (pit->x > maxx)
-        maxx = pit->x;
-      if (pit->y > maxy)
-        maxy = pit->y;
+    for (const point_t &pt : blk.pts) {
+      if (pt.x < minx)
+        minx = pt.x;
+      if (pt.y < miny)
+        miny = pt.y;
+      if (pt.x > maxx)
+        maxx = pt.x;
+      if (pt.y > maxy)
+        maxy = pt.y;
     }
 
-    if (it->local_z.min < minz)
-      minz = it->local_z.min;
-    if (it->local_z.max > maxz)
-      maxz = it->local_z.max;
+    if (blk.local_z.min < minz)
+      minz = blk.local_z.min;
+    if (blk.local_z.max > maxz)
+      maxz = blk.local_z.max;
   }
 
   return bounds3d_t(Bounds(minx, maxx), Bounds(miny, maxy), Bounds(minz, maxz));
@@ -98,16 +98,16 @@ void BlockGroup::CalcSize()
   // that the original points are now in model coordinates
   const Size modsize = mod.geom.size;
 
-  FOR_EACH (it, blocks) {
+  for (Block &blk : blocks) {
     // polygon edges
-    FOR_EACH (pit, it->pts) {
-      pit->x = (pit->x - offset.x) * (modsize.x / size.x);
-      pit->y = (pit->y - offset.y) * (modsize.y / size.y);
+    for (point_t &pt : blk.pts) {
+      pt.x = (pt.x - offset.x) * (modsize.x / size.x);
+      pt.y = (pt.y - offset.y) * (modsize.y / size.y);
     }
 
     // vertical bounds
-    it->local_z.min = (it->local_z.min - offset.z) * (modsize.z / size.z);
-    it->local_z.max = (it->local_z.max - offset.z) * (modsize.z / size.z);
+    blk.local_z.min = (blk.local_z.min - offset.z) * (modsize.z / size.z);
+    blk.local_z.max = (blk.local_z.max - offset.z) * (modsize.z / size.z);
   }
 }
 
@@ -116,8 +116,8 @@ void BlockGroup::Map(unsigned int layer)
   //static size_t count = 0;
  //printf( "BlockGroup::Map %lu (%lu)\n", ++count, blocks.size() );
     
-  FOR_EACH (it, blocks)
-      it->Map(layer);
+  for (Block &blk : blocks)
+      blk.Map(layer);
 }
 
 void BlockGroup::UnMap(unsigned int layer)
@@ -125,8 +125,8 @@ void BlockGroup::UnMap(unsigned int layer)
   //static size_t count = 0;
   //printf( "BlockGroup::UnMap %lu (%lu)\n", ++count, blocks.size() );
   
-  FOR_EACH (it, blocks)
-    it->UnMap(layer);
+  for (Block &blk : blocks)
+    blk.UnMap(layer);
 
 
 }
@@ -137,16 +137,16 @@ void BlockGroup::DrawSolid(const Geom &geom)
 
   Gl::pose_shift(geom.pose);
 
-  FOR_EACH (it, blocks)
-    it->DrawSolid(false);
+  for (Block &blk : blocks)
+    blk.DrawSolid(false);
 
   glPopMatrix();
 }
 
 void BlockGroup::DrawFootPrint(const Geom &)
 {
-  FOR_EACH (it, blocks)
-    it->DrawFootPrint();
+  for (Block &blk : blocks)
+    blk.DrawFootPrint();
 }
 
 // tesselation callbacks used in BlockGroup::BuildDisplayListTess()------------
@@ -205,12 +205,12 @@ void BlockGroup::BuildDisplayList()
 
   std::vector<std::vector<GLdouble> > contours;
 
-  FOR_EACH (blk, blocks) {
+  for (const Block &blk : blocks) {
     std::vector<GLdouble> verts;
-    FOR_EACH (it, blk->pts) {
-      verts.push_back(it->x);
-      verts.push_back(it->y);
-      verts.push_back(blk->local_z.max);
+    for (const point_t &pt : blk.pts) {
+      verts.push_back(pt.x);
+      verts.push_back(pt.y);
+      verts.push_back(blk.local_z.max);
     }
     contours.push_back(verts);
   }
@@ -228,17 +228,17 @@ void BlockGroup::BuildDisplayList()
 
   gluTessBeginPolygon(tobj, NULL);
 
-  FOR_EACH (contour, contours) {
+  for (std::vector<GLdouble> &contour : contours) {
     gluTessBeginContour(tobj);
-    for (size_t v = 0; v < contour->size(); v += 3)
-      gluTessVertex(tobj, &(*contour)[v], &(*contour)[v]);
+    for (size_t v = 0; v < contour.size(); v += 3)
+      gluTessVertex(tobj, &contour[v], &contour[v]);
     gluTessEndContour(tobj);
   }
 
   gluTessEndPolygon(tobj);
 
-  FOR_EACH (blk, blocks)
-    blk->DrawSides();
+  for (Block &blk : blocks)
+    blk.DrawSides();
 
   mod.PopColor();
 
@@ -255,17 +255,17 @@ void BlockGroup::BuildDisplayList()
 
   gluTessBeginPolygon(tobj, NULL);
 
-  FOR_EACH (contour, contours) {
+  for (std::vector<GLdouble> &contour : contours) {
     gluTessBeginContour(tobj);
-    for (size_t v = 0; v < contour->size(); v += 3)
-      gluTessVertex(tobj, &(*contour)[v], &(*contour)[v]);
+    for (size_t v = 0; v < contour.size(); v += 3)
+      gluTessVertex(tobj, &contour[v], &contour[v]);
     gluTessEndContour(tobj);
   }
 
   gluTessEndPolygon(tobj);
 
-  FOR_EACH (blk, blocks)
-    blk->DrawSides();
+  for (Block &blk : blocks)
+    blk.DrawSides();
 
   glDepthMask(GL_TRUE);
   glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
@@ -321,8 +321,8 @@ void BlockGroup::LoadBitmap(const std::string &bitmapfile, Worldfile *wf)
     return;
   }
 
-  FOR_EACH (it, polys)
-    AppendBlock(Block(this, *it, Bounds(0, 1)));
+  for (const std::vector<point_t> &poly : polys)
+    AppendBlock(Block(this, poly, Bounds(0, 1)));
 
   CalcSize();
 
@@ -332,6 +332,6 @@ void BlockGroup::LoadBitmap(const std::string &bitmapfile, Worldfile *wf)
 void BlockGroup::Rasterize(uint8_t *data, unsigned int width, unsigned int height,
                            meters_t cellwidth, meters_t cellheight)
 {
-  FOR_EACH (it, blocks)
-    it->Rasterize(data, width, height, cellwidth, cellheight);
+  for (Block &blk : blocks)
+    blk.Rasterize(data, width, height, cellwidth, cellheight);
 }

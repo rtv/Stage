@@ -87,9 +87,7 @@ void Model::DrawTrailBlocks()
 {
   double timescale = 0.0000001;
 
-  FOR_EACH (it, trail) {
-    TrailItem &checkpoint = *it;
-
+  for (TrailItem &checkpoint : trail) {
     glPushMatrix();
     Pose pz = checkpoint.pose;
     pz.z = (world->sim_time - checkpoint.time) * timescale;
@@ -111,9 +109,7 @@ void Model::DrawTrailArrows()
 
   PushColor(0, 0, 0, 1); // dummy push
 
-  FOR_EACH (it, trail) {
-    TrailItem &checkpoint = *it;
-
+  for (TrailItem &checkpoint : trail) {
     glPushMatrix();
     Pose pz = checkpoint.pose;
     // set the height proportional to age
@@ -141,16 +137,16 @@ void Model::DrawOriginTree()
 {
   DrawPose(GetGlobalPose());
 
-  FOR_EACH (it, children)
-    (*it)->DrawOriginTree();
+  for (Model *child : children)
+    child->DrawOriginTree();
 }
 
 void Model::DrawBlocksTree()
 {
   PushLocalCoords();
 
-  FOR_EACH (it, children)
-    (*it)->DrawBlocksTree();
+  for (Model *child : children)
+    child->DrawBlocksTree();
 
   DrawBlocks();
   PopCoords();
@@ -177,8 +173,8 @@ void Model::DrawBoundingBoxTree()
 {
   PushLocalCoords();
 
-  FOR_EACH (it, children)
-    (*it)->DrawBoundingBoxTree();
+  for (Model *child : children)
+    child->DrawBoundingBoxTree();
 
   DrawBoundingBox();
   PopCoords();
@@ -274,8 +270,8 @@ void Model::DrawStatusTree(Camera *cam)
 {
   PushLocalCoords();
   DrawStatus(cam);
-  FOR_EACH (it, children)
-    (*it)->DrawStatusTree(cam);
+  for (Model *child : children)
+    child->DrawStatusTree(cam);
   PopCoords();
 }
 
@@ -515,8 +511,8 @@ void Model::DrawPicker(void)
   blockgroup.DrawSolid(geom);
 
   // recursively draw the tree below this model
-  FOR_EACH (it, children)
-    (*it)->DrawPicker();
+  for (Model *child : children)
+    child->DrawPicker();
 
   PopCoords();
 }
@@ -533,16 +529,15 @@ void Model::DataVisualizeTree(Camera *cam)
   if (subs > 0) {
     DataVisualize(cam); // virtual function overridden by some model types
 
-    FOR_EACH (it, cv_list) {
-      Visualizer *vis = *it;
+    for (Visualizer *vis : cv_list) {
       if (world_gui->GetCanvas()->_custom_options[vis->GetMenuName()]->isEnabled())
         vis->Visualize(this, cam);
     }
   }
 
   // and draw the children
-  FOR_EACH (it, children)
-    (*it)->DataVisualizeTree(cam);
+  for (Model *child : children)
+    child->DataVisualizeTree(cam);
 
   PopCoords();
 }

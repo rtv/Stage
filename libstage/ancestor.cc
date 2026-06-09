@@ -8,8 +8,8 @@ Ancestor::Ancestor() : child_type_counts(), children(), debug(false), props(), t
 
 Ancestor::~Ancestor()
 {
-  FOR_EACH (it, children)
-    delete (*it);
+  for (Model *mod : children)
+    delete mod;
 }
 
 void Ancestor::AddChild(Model *mod)
@@ -38,8 +38,7 @@ Pose Ancestor::GetGlobalPose() const
 
 void Ancestor::ForEachDescendant(model_callback_t func, void *arg)
 {
-  FOR_EACH (it, children) {
-    Model *mod = (*it);
+  for (Model *mod : children) {
     func(mod, arg);
     mod->ForEachDescendant(func, arg);
   }
