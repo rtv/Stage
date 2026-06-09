@@ -814,19 +814,18 @@ RaytraceResult World::Raytrace(const Ray &r)
   // Wrapper that computes sin/cos from r.origin.a once and delegates.
   // The fast path (Raytrace(const Ray&, double, double)) is what Sensor
   // ::Update uses to avoid a sincos per sample within a scan.
-  const double angle(r.origin.a == 0.0 ? 1e-12 : r.origin.a);
-  return Raytrace(r, sin(angle), cos(angle));
+  return Raytrace(r, sin(r.origin.a), cos(r.origin.a));
 }
 
 RaytraceResult World::Raytrace(const Ray &r, double sina, double cosa)
 {
-  // Preserve the original 0-angle guard semantics: when sin(a) is
-  // exactly 0, nudge it so tana = sina/cosa is finite-nonzero. (Without
-  // this, yjumpx = sy*W/0 trips a divide-by-zero in the region-jump
-  // setup. The original code did this by nudging the angle before
-  // calling sin/cos; we do the same on the result.)
-  if (sina == 0.0)
-    sina = 1e-12;
+  // Axis-aligned rays (sina == 0 or cosa == 0) work without a guard
+  // under IEEE-754 inf semantics:
+  //   sina == 0 → tana = 0 → yjumpx = sy*W/0 = ±inf → distY = inf →
+  //     `distX < distY` is always true, algorithm steps in X. ✓
+  //   cosa == 0 → tana = sina/0 = ±inf → xjumpy = ±inf → distX = inf,
+  //     and ydx = ydy/inf = 0 keeps distY finite. Algorithm steps in Y. ✓
+  // The original 1e-12 nudge on r.origin.a is therefore unnecessary.
 
   // initialize result for return
   RaytraceResult result(r.origin, NULL, Color(), r.range);
