@@ -253,10 +253,15 @@ void ModelRanger::Sensor::Update(ModelRanger *mod)
   //   sin(a+d) = sin(a)·cos(d) + cos(a)·sin(d)
   //   cos(a+d) = cos(a)·cos(d) - sin(a)·sin(d)
   // Drift accumulates as O(N·ε), negligible for typical N (tens to hundreds).
+  // For single-sample sensors (e.g. IR rangers) the recurrence is never
+  // advanced — skip the sind/cosd computation entirely.
   double sina(sin(ray.origin.a));
   double cosa(cos(ray.origin.a));
-  const double sind(sin(sample_incr));
-  const double cosd(cos(sample_incr));
+  double sind(0.0), cosd(1.0);
+  if (sample_count > 1) {
+    sind = sin(sample_incr);
+    cosd = cos(sample_incr);
+  }
 
   for (size_t t(0); t < sample_count; t++) {
     RaytraceResult res;
