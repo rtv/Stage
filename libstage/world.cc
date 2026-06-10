@@ -880,9 +880,26 @@ RaytraceResult World::Raytrace(const Ray &r, double sina, double cosa)
 
   // several useful asserts are commented out so that Stage is not too
   // slow in debug builds. Add them in if chasing a suspected raytrace bug
+  // Cache the most recent SuperRegion lookup. Rays typically traverse
+  // one or two SuperRegions over their length; this skips the
+  // unordered_map find when consecutive outer iterations stay in the
+  // same SR. Initialize to invalid coords so the first iteration misses.
+  int32_t cached_sr_x(INT32_MIN), cached_sr_y(INT32_MIN);
+  SuperRegion *cached_sr(NULL);
+
   while (n > 0) // while we are still not at the ray end
   {
-    SuperRegion *sr(GetSuperRegion(point_int_t(GETSREG(globx), GETSREG(globy))));
+    const int32_t sr_x(GETSREG(globx));
+    const int32_t sr_y(GETSREG(globy));
+    SuperRegion *sr;
+    if (sr_x == cached_sr_x && sr_y == cached_sr_y) {
+      sr = cached_sr;
+    } else {
+      sr = GetSuperRegion(point_int_t(sr_x, sr_y));
+      cached_sr_x = sr_x;
+      cached_sr_y = sr_y;
+      cached_sr = sr;
+    }
     Region *reg(sr ? sr->GetRegion(GETREG(globx), GETREG(globy)) : NULL);
 
     if (reg && reg->count) // if the region contains any objects
