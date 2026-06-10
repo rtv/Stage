@@ -1517,69 +1517,65 @@ void Model::Save(void)
 
 void Model::LoadControllerModule(const char *lib)
 {
-  // printf( "[Ctrl \"%s\"", lib );
-  // fflush(stdout);
+  // Init function pointer is identical across every Model that uses the
+  // same controller .so, so cache by library name. Saves a lt_dlsym and
+  // its underlying dyld symbol-table walk on every instance — at swarm
+  // scale (2000 robots, same controller) this was 180+ profile samples
+  // in dyld4::Loader::hasExportedSymbol per run.
+  static std::unordered_map<std::string, model_callback_t> init_cache;
+  static bool ltdl_initialised = false;
 
-  /* Initialise libltdl. */
-  int errors = lt_dlinit();
-  if (errors) {
-    printf("Libtool error: %s. Failed to init libtool. Quitting\n",
-           lt_dlerror()); // report the error from libtool
-    puts("libtool error #1");
-    fflush(stdout);
-    exit(-1);
+  if (!ltdl_initialised) {
+    int errors = lt_dlinit();
+    if (errors) {
+      printf("Libtool error: %s. Failed to init libtool. Quitting\n", lt_dlerror());
+      puts("libtool error #1");
+      fflush(stdout);
+      exit(-1);
+    }
+    lt_dlsetsearchpath(FileManager::stagePath().c_str());
+    lt_dladdsearchdir(PLUGIN_PATH);
+    ltdl_initialised = true;
   }
-
-  lt_dlsetsearchpath(FileManager::stagePath().c_str());
-
-  // printf( "STAGEPATH: %s\n",  FileManager::stagePath().c_str());
-  //  printf( "ltdl search path: %s\n", lt_dlgetsearchpath() );
-
-  // PLUGIN_PATH now defined in config.h
-  lt_dladdsearchdir(PLUGIN_PATH);
-
-  // printf( "ltdl search path: %s\n", lt_dlgetsearchpath() );
-
-  lt_dlhandle handle = NULL;
 
   // the library name is the first word in the string
   char libname[256];
   sscanf(lib, "%255s %*s", libname);
 
-  if ((handle = lt_dlopenext(libname))) {
-// printf( "]" );
+  model_callback_t initfunc = NULL;
+  auto cached = init_cache.find(libname);
+  if (cached != init_cache.end()) {
+    initfunc = cached->second;
+  } else {
+    lt_dlhandle handle = lt_dlopenext(libname);
+    if (!handle) {
+      printf("(Libtool error: %s.) Can't open your plugin.\n", lt_dlerror());
+      PRINT_ERR1("Failed to open \"%s\". Check that it can be found by searching "
+                 "the directories in your STAGEPATH environment variable, or the "
+                 "current directory if STAGEPATH is not set.]\n",
+                 libname);
+      printf("ctrl \"%s\" STAGEPATH \"%s\"\n", libname, PLUGIN_PATH);
+      puts("libtool error #2");
+      fflush(stdout);
+      exit(-1);
+    }
 // Refer to:
 // http://stackoverflow.com/questions/14543801/iso-c-forbids-casting-between-pointer-to-function-and-pointer-to-object
 #ifdef __GNUC__
     __extension__
 #endif
-        model_callback_t initfunc = (model_callback_t)lt_dlsym(handle, "Init");
+        initfunc = (model_callback_t)lt_dlsym(handle, "Init");
     if (initfunc == NULL) {
-      printf("(Libtool error: %s.) Something is wrong with your plugin.\n",
-             lt_dlerror()); // report the error from libtool
+      printf("(Libtool error: %s.) Something is wrong with your plugin.\n", lt_dlerror());
       puts("libtool error #1");
       fflush(stdout);
       exit(-1);
     }
-
-    AddCallback(CB_INIT, initfunc,
-                new CtrlArgs(lib,
-                             World::ctrlargs)); // pass complete string into initfunc
-  } else {
-    printf("(Libtool error: %s.) Can't open your plugin.\n",
-           lt_dlerror()); // report the error from libtool
-
-    PRINT_ERR1("Failed to open \"%s\". Check that it can be found by searching "
-               "the directories in your STAGEPATH environment variable, or the "
-               "current directory if STAGEPATH is not set.]\n",
-               libname);
-
-    printf("ctrl \"%s\" STAGEPATH \"%s\"\n", libname, PLUGIN_PATH);
-
-    puts("libtool error #2");
-    fflush(stdout);
-    exit(-1);
+    init_cache[libname] = initfunc;
   }
+
+  AddCallback(CB_INIT, initfunc,
+              new CtrlArgs(lib, World::ctrlargs)); // pass complete string into initfunc
 
   fflush(stdout);
 }
