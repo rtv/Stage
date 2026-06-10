@@ -270,12 +270,22 @@ void ModelRanger::Sensor::Update(ModelRanger *mod)
       res = mod->world->Raytrace(ray, sina, cosa);
     }
 
-    /// Apply noise only if it is in valid range
-    if (res.range < this->range.max)
-      ranges[t] = res.range + res.range * range_noise * simpleNoise()
-                  + generateGaussianNoise(range_noise_const);
-    else
+    // Range error: Gaussian with variance = constant + (proportional · r)².
+    // This is the standard "additive + range-proportional" Gaussian
+    // model used in robotics literature (Thrun/Burgard/Fox); independent
+    // Gaussian sources sum in variance. NOTE — semantic change for the
+    // range_noise[1] worldfile parameter: it is now σ of a Gaussian, not
+    // the half-width of a uniform distribution. For the same parameter
+    // value the new noise is √3 (≈1.73) times louder than the old.
+    // Most existing worlds set both noise terms to 0 and are unaffected.
+    if (res.range < this->range.max
+        && (range_noise_const != 0.0 || range_noise != 0.0)) {
+      const double prop(range_noise * res.range);
+      const double sigma2(range_noise_const + prop * prop);
+      ranges[t] = res.range + generateGaussianNoise(sigma2);
+    } else {
       ranges[t] = res.range;
+    }
 
     intensities[t] = res.mod ? res.mod->vis.ranger_return : 0.0;
     bearings[t] = start_angle + ((double)t) * sample_incr;
