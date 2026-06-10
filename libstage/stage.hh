@@ -611,6 +611,58 @@ template <class T, class C> void EraseAll(T thing, C &cont)
   cont.erase(std::remove(cont.begin(), cont.end(), thing), cont.end());
 }
 
+/** Set-like container backed by a sorted std::vector. Preserves the
+    uniqueness guarantee of std::set, but iteration walks contiguous
+    memory instead of a red-black tree, which dominates the hot pattern
+    in Stage's per-tick loops (active_velocity, active_energy, models).
+
+    Insert/erase are O(log N) lookup + O(N) shift. At N up to a few
+    thousand the memmove is much cheaper than the heap allocation /
+    tree-rotation that std::set incurs, and iteration is several times
+    faster from cache locality. */
+template <class T> class SortedVectorSet {
+public:
+  using vec_t = std::vector<T>;
+  using iterator = typename vec_t::iterator;
+  using const_iterator = typename vec_t::const_iterator;
+
+  /** Insert x if not already present. Returns true if inserted. */
+  bool insert(T x)
+  {
+    auto it = std::lower_bound(v_.begin(), v_.end(), x);
+    if (it != v_.end() && *it == x)
+      return false;
+    v_.insert(it, x);
+    return true;
+  }
+  /** Erase x if present. Returns true if found and erased. */
+  bool erase(T x)
+  {
+    auto it = std::lower_bound(v_.begin(), v_.end(), x);
+    if (it == v_.end() || *it != x)
+      return false;
+    v_.erase(it);
+    return true;
+  }
+  bool contains(T x) const
+  {
+    auto it = std::lower_bound(v_.begin(), v_.end(), x);
+    return it != v_.end() && *it == x;
+  }
+
+  iterator begin() { return v_.begin(); }
+  iterator end() { return v_.end(); }
+  const_iterator begin() const { return v_.begin(); }
+  const_iterator end() const { return v_.end(); }
+  size_t size() const { return v_.size(); }
+  bool empty() const { return v_.empty(); }
+  void clear() { v_.clear(); }
+  const vec_t &as_vector() const { return v_; }
+
+private:
+  vec_t v_;
+};
+
 // Error macros - output goes to stderr
 #define PRINT_ERR(m) fprintf(stderr, "\033[41merr\033[0m: " m " (%s %s)\n", __FILE__, __FUNCTION__)
 #define PRINT_ERR1(m, a)                                                                           \
@@ -810,7 +862,7 @@ private:
   bool dirty; ///< iff true, a gui redraw would be required
 
   /** Pointers to all the models in this world. */
-  std::set<Model *> models;
+  SortedVectorSet<Model *> models;
 
   /** pointers to the models that make up the world, indexed by name. */
   std::unordered_map<std::string, Model *> models_by_name;
@@ -1056,12 +1108,12 @@ called at the specified time.
     event_queues[queue_num].push(Event(sim_time + delay, mod, cb, arg));
   }
 
-  /** Set of models that require energy calculations at each World::Update(). */
-  std::set<Model *> active_energy;
+  /** Models that require energy calculations at each World::Update(). */
+  SortedVectorSet<Model *> active_energy;
   void EnableEnergy(Model *m) { active_energy.insert(m); }
   void DisableEnergy(Model *m) { active_energy.erase(m); }
-  /** Set of models that require their positions to be recalculated at each World::Update(). */
-  std::set<ModelPosition *> active_velocity;
+  /** Models that require their positions to be recalculated at each World::Update(). */
+  SortedVectorSet<ModelPosition *> active_velocity;
 
   /** The amount of simulated time to run for each call to Update() */
   usec_t sim_interval;
@@ -1160,7 +1212,7 @@ nonexistent */
   Model *GetModel(const std::string &name) const;
 
   /** Returns a const reference to the set of models in the world. */
-  const std::set<Model *> GetAllModels() const { return models; }
+  const std::vector<Model *> &GetAllModels() const { return models.as_vector(); }
   /** Return the 3D bounding box of the world, in meters */
   const bounds3d_t &GetExtent() const { return extent; }
   /** Return the number of times the world has been updated. */
