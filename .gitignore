@@ -6,3 +6,24 @@ config.h
 .DS_Store
 docsrc/stage
 *.txt.user
+
+# In-tree CMake build artifacts
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+cmake_uninstall.cmake
+CTestTestfile.cmake
+CPackConfig.cmake
+CPackSourceConfig.cmake
+install_manifest.txt
+Makefile
+
+# Build outputs
+*.dylib
+*.so
+stage.pc
+libstage/stage
+
+# macOS "save a copy" duplicates (e.g. "dynamic 2.so", "libstage 3.dylib")
+* [0-9]
+* [0-9].*
