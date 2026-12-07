@@ -18,7 +18,7 @@ StripPlotVis::StripPlotVis(float x, float y, float w, float h, size_t len, Color
 StripPlotVis::~StripPlotVis()
 {
   if (data)
-    free(data);
+    delete[] data; // allocated with new[] (was free())
 }
 
 void StripPlotVis::Visualize(Model *mod, Camera *)
