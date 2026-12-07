@@ -32,6 +32,7 @@
 #include <errno.h>
 #include <limits.h> // for PATH_MAX
 #include <math.h>
+#include <sstream>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -82,33 +83,33 @@ FILE *Worldfile::FileOpen(const std::string &filename, const char *method)
     PRINT_DEBUG1("Loading: %s", filename.c_str());
     return fp;
   }
-  // else, search other places, and set this->filename
-  // accordingly if found:
-  char *stagepath = getenv("STAGEPATH");
-  char *token = strtok(stagepath, ":");
-  char *fullpath = new char[PATH_MAX];
+
+  // else, look for the file's basename in each STAGEPATH directory, and set
+  // this->filename accordingly if found. Split a copy of STAGEPATH: the
+  // old strtok() on getenv()'s pointer wrote NULs into the environment,
+  // leaving STAGEPATH cut down to its first directory for the rest of the
+  // process.
+  const char *stagepath = getenv("STAGEPATH");
+  if (stagepath == NULL)
+    return NULL;
+
   char *tmp = strdup(filename.c_str());
-  const char *base = basename(tmp);
-  while (token != NULL) {
-    // for each part of the path, try it:
-    memset(fullpath, 0, PATH_MAX);
-    strcat(fullpath, token);
-    strcat(fullpath, "/");
-    strcat(fullpath, base);
-    assert(strlen(fullpath) + 1 < PATH_MAX);
-    fp = fopen(fullpath, method);
+  const std::string base(basename(tmp));
+  free(tmp);
+
+  std::istringstream dirs(stagepath);
+  std::string dir;
+  while (std::getline(dirs, dir, ':')) {
+    if (dir.empty())
+      continue;
+    const std::string fullpath(dir + "/" + base);
+    fp = fopen(fullpath.c_str(), method);
     if (fp) {
-      this->filename = std::string(fullpath);
-      PRINT_DEBUG1("Loading: %s", filename.c_str());
-      free(tmp);
+      this->filename = fullpath;
+      PRINT_DEBUG1("Loading: %s", fullpath.c_str());
       return fp;
     }
-    token = strtok(NULL, ":");
   }
-  if (tmp)
-    free(tmp);
-  if (fullpath)
-    delete[] fullpath;
   return NULL;
 }
 

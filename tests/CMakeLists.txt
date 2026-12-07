@@ -9,6 +9,14 @@ FOREACH( world ${worldfile_tests} )
   SET_TESTS_PROPERTIES( worldfile/${name} PROPERTIES TIMEOUT 30 )
 ENDFOREACH( world )
 
+# Worldfile unit tests: one CTest per test name.
+ADD_EXECUTABLE( worldfile_unit worldfile/worldfile_unit.cc )
+TARGET_LINK_LIBRARIES( worldfile_unit stage )
+FOREACH( test stagepath_unchanged )
+  ADD_TEST( NAME worldfile_unit/${test} COMMAND worldfile_unit ${test} )
+  SET_TESTS_PROPERTIES( worldfile_unit/${test} PROPERTIES TIMEOUT 30 )
+ENDFOREACH( test )
+
 # Parser fuzzer: "make worldfile_fuzz" (see the comment at the top of the file).
 ADD_EXECUTABLE( worldfile_fuzz EXCLUDE_FROM_ALL worldfile/fuzz_worldfile.cc )
 TARGET_LINK_LIBRARIES( worldfile_fuzz stage )
