@@ -38,7 +38,7 @@ Color::Color(const std::string &name) : r(1), g(0), b(0), a(1)
                  "(try adding rgb.txt's location to your STAGEPATH)",
                  strerror(errno));
 
-      exit(0);
+      exit(EXIT_FAILURE); // was exit(0): a failure that looked like success
     }
 
     PRINT_DEBUG("Success!");
