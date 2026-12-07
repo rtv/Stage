@@ -11,6 +11,11 @@
 
 stage=$1
 world=$2
+# rgb.txt (colour names) is in assets/; controllers are next to the binary
+src=$(cd "$(dirname "$0")/../.." && pwd)
+build=$(cd "$(dirname "$stage")/.." && pwd)
+STAGEPATH="$src/assets:$build/examples/ctrl:$build/worlds/benchmark${STAGEPATH:+:$STAGEPATH}"
+export STAGEPATH
 dir=$(dirname "$world")
 name=$(basename "$world")
 tmp=${TMPDIR:-/tmp}/stage-wtest.$$
