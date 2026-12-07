@@ -132,6 +132,13 @@ void ModelBumper::Load(void)
       delete[] bumpers;
     bumpers = new BumperConfig[bumper_count];
 
+    // samples is sized by bumper_count: drop it so Update() allocates it
+    // again at the new size (a reload with more bumpers overran it)
+    if (samples) {
+      delete[] samples;
+      samples = NULL;
+    }
+
     meters_t common_length;
     common_length = wf->ReadLength(wf_entity, "blength", 0);
 
@@ -198,8 +205,9 @@ void ModelBumper::Print(char *prefix) const
 
   printf("\tBumpers[ ");
 
-  for (unsigned int i = 0; i < bumper_count; i++)
-    printf("%d ", samples[i].hit ? 1 : 0);
+  if (samples) // allocated on the first Update()
+    for (unsigned int i = 0; i < bumper_count; i++)
+      printf("%d ", samples[i].hit ? 1 : 0);
   puts(" ]");
 }
 
