@@ -28,8 +28,10 @@
 #define WORLDFILE_HH
 
 #include <cstdio> // for FILE ops
+#include <deque>
 #include <istream>
 #include <map>
+#include <string>
 #include <stdint.h> // for portable int types eg. uint32_t
 #include <vector>
 
@@ -53,8 +55,11 @@ public:
   /// Flag set if property has been used
   bool used;
 
-  CProperty(int entity, const char *name, int line)
-      : entity(entity), name(name), values(), line(line), used(false)
+  /// Index of the token holding the property's name (for messages)
+  int token;
+
+  CProperty(int entity, const char *name, int line, int token = -1)
+      : entity(entity), name(name), values(), line(line), used(false), token(token)
   {
   }
 };
@@ -72,10 +77,11 @@ public:
 public:
   ~Worldfile();
 
-  // replacement for fopen() that checks STAGEPATH dirs for the named file
-  // (thanks to  Douglas S. Blank <dblank@brynmawr.edu>)
+  // Read a whole file into text. If it isn't found as given, look for its
+  // basename in each STAGEPATH directory (thanks to Douglas S. Blank
+  // <dblank@brynmawr.edu>). resolved is the path actually opened.
 protected:
-  FILE *FileOpen(const std::string &filename, const char *method);
+  bool ReadSource(const std::string &path, std::string &resolved, std::string &text);
 
   // Load world from file
 public:
@@ -196,54 +202,37 @@ public:
   ////////////////////////////////////////////////////////////////////////////
   // Private methods used to load stuff from the world file
 
-  // Load tokens from a file.
+  // Split source file [source] into tokens, appending them to the token
+  // list. include is 0 for the world file, >0 for (nested) include files.
 private:
-  bool LoadTokens(FILE *file, int include);
-  // Load tokens from a stream.
-private:
-  bool LoadTokens(std::istream &content, int include);
+  bool LoadTokens(int source, int include);
 
-  // Read in a comment token
+  // Called with pos just after the word "include": read the file name, then
+  // the included file's tokens, then skip the rest of the include line.
 private:
-  bool LoadTokenComment(FILE *file, int *line, int include);
-  // Read in a comment token (stream version)
-private:
-  bool LoadTokenComment(std::istream &content, int *line, int include);
+  bool LoadTokenInclude(int source, int include, size_t &pos, int &line, size_t &line_start);
 
-  // Read in a word token
+  // Report an error or warning at a position in a source file, quoting the
+  // line with a caret under the column, and saying where the file was
+  // included from and which macros were being expanded.
 private:
-  bool LoadTokenWord(FILE *file, int *line, int include);
-  // Read in a word token (stream version)
-private:
-  bool LoadTokenWord(std::istream &content, int *line, int include);
+  void ReportAt(bool error, int source, int line, int col, const std::string &message);
 
-  // Load an include token; this will load the include file.
+  // Report an error or warning at a token (printf-style message)
 private:
-  bool LoadTokenInclude(FILE *file, int *line, int include);
-  // Load an include token; this will load the include file (stream version)
-private:
-  bool LoadTokenInclude(std::istream &content, int *line, int include);
+  void Report(bool error, int token, const char *format, ...)
+#ifdef __GNUC__
+      __attribute__((format(printf, 4, 5)))
+#endif
+      ;
 
-  // Read in a number token
+  // "file:line:col" of a token
 private:
-  bool LoadTokenNum(FILE *file, int *line, int include);
-  // Read in a number token (stream version)
-private:
-  bool LoadTokenNum(std::istream &content, int *line, int include);
+  std::string Where(int token) const;
 
-  // Read in a string token
+  // A short description of a token for messages, e.g. "the number 5"
 private:
-  bool LoadTokenString(FILE *file, int *line, int include);
-  // Read in a string token (stream version)
-private:
-  bool LoadTokenString(std::istream &content, int *line, int include);
-
-  // Read in a whitespace token
-private:
-  bool LoadTokenSpace(FILE *file, int *line, int include);
-  // Read in a whitespace token (stream version)
-private:
-  bool LoadTokenSpace(std::istream &content, int *line, int include);
+  std::string Describe(int token) const;
 
   // Save tokens to a file.
 private:
@@ -255,7 +244,7 @@ private:
 
   // Add a token to the token list
 private:
-  bool AddToken(int type, const char *value, int include);
+  void AddToken(int type, const std::string &value, int include, int source, int line, int col);
 
   // Set a token in the token list
 private:
@@ -275,27 +264,27 @@ private:
 
   // Parse an include statement
 private:
-  bool ParseTokenInclude(int *index, int *line);
+  bool ParseTokenInclude(int *index);
 
   // Parse a macro definition
 private:
-  bool ParseTokenDefine(int *index, int *line);
+  bool ParseTokenDefine(int *index);
 
   // Parse an word (could be a entity or an property) from the token list.
 private:
-  bool ParseTokenWord(int entity, int *index, int *line);
+  bool ParseTokenWord(int entity, int *index);
 
   // Parse a entity from the token list.
 private:
-  bool ParseTokenEntity(int entity, int *index, int *line);
+  bool ParseTokenEntity(int entity, int *index);
 
   // Parse an property from the token list.
 private:
-  bool ParseTokenProperty(int entity, int *index, int *line);
+  bool ParseTokenProperty(int entity, int *index);
 
   // Parse a tuple.
 private:
-  bool ParseTokenTuple(CProperty *property, int *index, int *line);
+  bool ParseTokenTuple(CProperty *property, int *index);
 
   // Clear the macro list
 private:
@@ -303,8 +292,7 @@ private:
 
   // Add a macro
 private:
-  void AddMacro(const char *macroname, const char *entityname, int line, int starttoken,
-                int endtoken);
+  void AddMacro(int nametoken, int starttoken, int endtoken);
 
   // Lookup a macro by name
 
@@ -354,7 +342,7 @@ private:
 
   // Add an property
 private:
-  CProperty *AddProperty(int entity, const char *name, int line);
+  CProperty *AddProperty(int entity, int nametoken);
   // Add an property value.
 private:
   void AddPropertyValue(CProperty *property, int index, int value_token);
@@ -407,8 +395,28 @@ private:
     // Token value
     std::string value;
 
-    CToken(int include, int type, const char *value) : include(include), type(type), value(value) {}
+    // Where it came from: index into sources, line and column (from 1)
+    int source, line, col;
+
+    CToken(int include, int type, const std::string &value, int source, int line, int col)
+        : include(include), type(type), value(value), source(source), line(line), col(col)
+    {
+    }
   };
+
+  // The world file and each file it includes, with its text kept for
+  // quoting in messages. A deque, so references stay valid as includes
+  // are added during tokenizing.
+  class CSource {
+  public:
+    std::string name; // as given (world file) or as written in the include
+    std::string text;
+    int included_from; // index of the "include" token, or -1
+    std::vector<size_t> line_starts; // filled on the first message about this file
+  };
+
+private:
+  std::deque<CSource> sources;
 
   // A list of tokens loaded from the file.
   // Modified values are written back into the token list.
@@ -429,12 +437,16 @@ private:
     // Line the macro definition starts on.
     int line;
 
+    // Token holding the macro's name in its definition
+    int nametoken;
+
     // Range of tokens in the body of the macro definition.
     int starttoken, endtoken;
 
-    CMacro(const char *macroname, const char *entityname, int line, int starttoken, int endtoken)
-        : macroname(macroname), entityname(entityname), line(line), starttoken(starttoken),
-          endtoken(endtoken)
+    CMacro(const char *macroname, const char *entityname, int line, int nametoken, int starttoken,
+           int endtoken)
+        : macroname(macroname), entityname(entityname), line(line), nametoken(nametoken),
+          starttoken(starttoken), endtoken(endtoken)
     {
     }
   };
@@ -443,9 +455,11 @@ private:
 private:
   std::map<std::string, CMacro> macros;
 
-  // Macros currently being expanded, innermost last (to detect cycles)
+  // Macros currently being expanded, innermost last (to detect cycles),
+  // and the token where each expansion was asked for (for messages)
 private:
   std::vector<const CMacro *> macro_expansion;
+  std::vector<int> expansion_sites;
 
   // Private entity class
 private:

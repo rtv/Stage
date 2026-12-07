@@ -16,4 +16,4 @@ position
 )
 
 
-## stage error : worldfile.cc : syntax-05.world:17 : syntax error 2
+## stage error : syntax-05.world:16:1: 'player' needs a value or '( ... )', but is followed by ')'

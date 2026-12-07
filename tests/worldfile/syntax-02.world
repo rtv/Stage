@@ -15,4 +15,4 @@ position
 )
 
 
-## stage error : worldfile.cc : syntax-02.world:14 : syntax error
+## stage error : syntax-02.world:14:10: unexpected ','; separate values with spaces, not commas

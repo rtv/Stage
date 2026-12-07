@@ -1,0 +1,11 @@
+
+# Desc: Test world file whose include file has a syntax error. The error is
+#       reported in the include file, at the right line and column, with
+#       where it was included from.
+
+test 1
+
+include "bad-robot.inc"
+
+## stage error : bad-robot.inc:4:16: unexpected ','; separate values with spaces, not commas
+## stage error : (in file included from include-04.world:8:1)

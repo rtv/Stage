@@ -15,4 +15,4 @@ position
   player ())
 )
 
-## stage error : worldfile.cc : syntax-04.world:17 : syntax error 1
+## stage error : syntax-04.world:16:1: ')' without a matching '('

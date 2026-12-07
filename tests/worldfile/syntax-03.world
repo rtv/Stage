@@ -15,4 +15,4 @@ position
   player (
 )
 
-## stage error : worldfile.cc : syntax-03.world:20 : missing ')'
+## stage error : syntax-03.world:11:1: '(' after 'position' is never closed: missing ')'

@@ -9,4 +9,4 @@ define pong ping ( )
 
 ping ( )
 
-## stage error : worldfile.cc : syntax-10.world:7 : macro 'ping' is defined in terms of itself
+## stage error : syntax-10.world:7:13: macro 'ping' is defined in terms of itself

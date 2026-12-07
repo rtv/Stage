@@ -15,4 +15,4 @@ position
 )
 
 
-## stage error : worldfile.cc : syntax-06.world:13 : syntax error 2
+## stage error : syntax-06.world:12:8: 'name' needs a value or '( ... )', but is followed by the word 'robot1' (strings need quotes: "robot1")

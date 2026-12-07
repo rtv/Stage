@@ -9,7 +9,7 @@ define robot position ( name "second" )
 
 robot ( )
 
-## stage warning : macro-03.world:8 : macro 'robot' is already defined at line 7; this definition is ignored
+## stage warning : macro-03.world:8:8: macro 'robot' is already defined at macro-03.world:7:8; this definition is ignored
 
 ## begin entities
 ## [0][-1][]

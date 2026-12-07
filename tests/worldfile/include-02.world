@@ -13,4 +13,4 @@ environment (file "cave.pnm.gz" scale 0.02 resolution 0.02)
 robot_usc (name "robot1" port 6665 pose [1 2 0])
 robot_usc (name "robot2" port 6666 pose [1 3 0])
 
-## stage error : worldfile.cc : include-02.world:9 : syntax error in include statement
+## stage error : include-02.world:9:9: include needs a file name in quotes: include "file.inc"

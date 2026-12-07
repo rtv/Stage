@@ -26,4 +26,4 @@ environment (file "cave.pnm" scale 0.02 resolution 0.02)
 robot_usc (name "robot1" port 6665 pose [1 2 0])
 robot_usc (name "robot2" port 6666 pose [1 3 0])
 
-## stage error : worldfile.cc : syntax-07.world:9 : missing name in macro definition
+## stage error : syntax-07.world:9:1: missing name in macro definition

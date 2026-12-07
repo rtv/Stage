@@ -1,0 +1,8 @@
+
+# Desc: Test world file using "name = value", which the format doesn't have.
+
+test 1
+
+resolution = 0.02
+
+## stage error : syntax-13.world:6:12: unexpected '='; write 'name value', not 'name = value'

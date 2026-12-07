@@ -1,0 +1,9 @@
+
+# Desc: Test world file that includes a device, not a file. Reading it
+#       used to crash; reading it whole would never end.
+
+test 1
+
+include "/dev/zero"
+
+## stage error : include-05.world:7:9: unable to open include file "/dev/zero": Invalid argument

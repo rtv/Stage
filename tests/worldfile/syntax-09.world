@@ -8,4 +8,4 @@ define loop loop ( )
 
 loop ( )
 
-## stage error : worldfile.cc : syntax-09.world:7 : macro 'loop' is defined in terms of itself
+## stage error : syntax-09.world:7:13: macro 'loop' is defined in terms of itself

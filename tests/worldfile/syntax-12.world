@@ -1,0 +1,12 @@
+
+# Desc: Test world file with a tuple that is not closed on its line.
+
+test 1
+
+position
+(
+  pose [ 1 2 0 0
+  name "robot1"
+)
+
+## stage error : syntax-12.world:8:8: '[' of 'pose' is not closed on its line: missing ']'

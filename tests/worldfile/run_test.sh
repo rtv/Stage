@@ -8,9 +8,11 @@
 #
 #   * A valid file lists the expected parse between "## begin entities"
 #     and "## end properties". stage must exit 0 and print the same lines.
-#   * A file with a deliberate error has a line
-#       ## stage error : worldfile.cc : <message>
-#     stage must exit non-zero and its output must contain <message>.
+#   * A file with a deliberate error has one or more lines
+#       ## stage error : <message>
+#     stage must exit non-zero and its output must contain each <message>.
+#     (The 2002 files wrote "## stage error : worldfile.cc : <message>";
+#     the "worldfile.cc : " is ignored.)
 #   * Either kind may also list warnings that must be printed:
 #       ## stage warning : <message>
 
@@ -28,7 +30,7 @@ cd "$dir" || exit 1
 status=$?
 # Messages, without the "##" dump lines: the token dump echoes the test
 # file's own comments, which would otherwise match the expectations.
-grep -v '^##' "$tmp.out" > "$tmp.messages"
+grep -v '^##' "$tmp.out" | sed 's/\x1b\[[0-9;]*m//g' > "$tmp.messages"
 
 if grep -q '^## begin entities$' "$name"; then
   if [ $status -ne 0 ]; then
@@ -40,16 +42,18 @@ if grep -q '^## begin entities$' "$name"; then
     echo "FAIL $name: parsed entities/properties differ from expected (- expected, + actual)"; exit 1
   fi
 else
-  expected=$(sed -n 's/^## stage error : worldfile\.cc : //p' "$name")
-  if [ -z "$expected" ]; then
+  sed -n 's/^## stage error : \(worldfile\.cc : \)\{0,1\}//p' "$name" > "$tmp.errors"
+  if [ ! -s "$tmp.errors" ]; then
     echo "FAIL $name: no expected result found in the file"; exit 1
   fi
   if [ $status -eq 0 ]; then
     echo "FAIL $name: expected an error exit, got 0"; cat "$tmp.out"; exit 1
   fi
-  if ! grep -qF "$expected" "$tmp.messages"; then
-    echo "FAIL $name: expected error message not found: $expected"; cat "$tmp.out"; exit 1
-  fi
+  while IFS= read -r expected; do
+    if ! grep -qF "$expected" "$tmp.messages"; then
+      echo "FAIL $name: expected error message not found: $expected"; cat "$tmp.out"; exit 1
+    fi
+  done < "$tmp.errors"
 fi
 # every expected warning must appear in the output
 sed -n 's/^## stage warning : //p' "$name" > "$tmp.warnings"

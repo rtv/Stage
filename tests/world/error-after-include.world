@@ -1,0 +1,7 @@
+# An error after an include is reported at its own line: line numbers used
+# to include the lines of the included files.
+# expect-exit: 1
+# expect-output: error-after-include.world:7:23: property 'pose' needs at least 4 values, but has 2
+
+include "../../worlds/pioneer.inc"
+pioneer2dx( name "r0" pose [ 1 2 ] )

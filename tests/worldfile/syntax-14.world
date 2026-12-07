@@ -1,0 +1,8 @@
+
+# Desc: Test world file with a string that is not closed on its line.
+
+test 1
+
+position ( name "robot1 )
+
+## stage error : syntax-14.world:6:17: string is not closed: missing '"' before the end of the line

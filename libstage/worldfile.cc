@@ -37,6 +37,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 //#define DEBUG
@@ -52,10 +53,6 @@ using namespace Stg;
 #define isblank(a) (a == ' ' || a == '\t')
 #endif
 
-///////////////////////////////////////////////////////////////////////////
-// Useful macros for dumping parser errors
-#define TOKEN_ERR(z, l) PRINT_ERR2("%s:%d : " z, this->filename.c_str(), l)
-#define PARSE_ERR(z, l) PRINT_ERR2("%s:%d : " z, this->filename.c_str(), l)
 
 ///////////////////////////////////////////////////////////////////////////
 // Default constructor
@@ -75,42 +72,59 @@ Worldfile::~Worldfile()
   ClearTokens();
 }
 
-FILE *Worldfile::FileOpen(const std::string &filename, const char *method)
+bool Worldfile::ReadSource(const std::string &path, std::string &resolved, std::string &text)
 {
-  FILE *fp = fopen(filename.c_str(), method);
-  // if this opens, then we will go with it:
-  if (fp) {
-    PRINT_DEBUG1("Loading: %s", filename.c_str());
-    return fp;
+  // Read the whole file. fopen, not ifstream, so errno says why it failed.
+  auto slurp = [&text](const std::string &p) {
+    // Regular files only: reading a device such as /dev/zero would never end.
+    struct stat st;
+    if (stat(p.c_str(), &st) == 0 && !S_ISREG(st.st_mode)) {
+      errno = S_ISDIR(st.st_mode) ? EISDIR : EINVAL;
+      return false;
+    }
+    FILE *fp = fopen(p.c_str(), "rb");
+    if (!fp)
+      return false;
+    text.clear();
+    char buf[65536];
+    size_t n;
+    while ((n = fread(buf, 1, sizeof(buf), fp)) > 0)
+      text.append(buf, n);
+    fclose(fp);
+    return true;
+  };
+
+  if (slurp(path)) {
+    PRINT_DEBUG1("Loading: %s", path.c_str());
+    resolved = path;
+    return true;
   }
+  const int open_errno = errno;
 
-  // else, look for the file's basename in each STAGEPATH directory, and set
-  // this->filename accordingly if found. Split a copy of STAGEPATH: the
-  // old strtok() on getenv()'s pointer wrote NULs into the environment,
-  // leaving STAGEPATH cut down to its first directory for the rest of the
-  // process.
+  // Else look for the file's basename in each STAGEPATH directory. Split a
+  // copy of STAGEPATH: strtok() on getenv()'s pointer used to write NULs
+  // into the environment.
   const char *stagepath = getenv("STAGEPATH");
-  if (stagepath == NULL)
-    return NULL;
+  if (stagepath != NULL) {
+    char *tmp = strdup(path.c_str());
+    const std::string base(basename(tmp));
+    free(tmp);
 
-  char *tmp = strdup(filename.c_str());
-  const std::string base(basename(tmp));
-  free(tmp);
-
-  std::istringstream dirs(stagepath);
-  std::string dir;
-  while (std::getline(dirs, dir, ':')) {
-    if (dir.empty())
-      continue;
-    const std::string fullpath(dir + "/" + base);
-    fp = fopen(fullpath.c_str(), method);
-    if (fp) {
-      this->filename = fullpath;
-      PRINT_DEBUG1("Loading: %s", fullpath.c_str());
-      return fp;
+    std::istringstream dirs(stagepath);
+    std::string dir;
+    while (std::getline(dirs, dir, ':')) {
+      if (dir.empty())
+        continue;
+      const std::string fullpath(dir + "/" + base);
+      if (slurp(fullpath)) {
+        PRINT_DEBUG1("Loading: %s", fullpath.c_str());
+        resolved = fullpath;
+        return true;
+      }
     }
   }
-  return NULL;
+  errno = open_errno; // report why the path as given failed
+  return false;
 }
 
 ///////////////////////////////////////////////////////////////////////////
@@ -120,9 +134,11 @@ bool Worldfile::Load(std::istream &world_content, const std::string &filename)
   this->filename = filename; // required to resolve paths to relative-path based includes
 
   ClearTokens();
+  std::stringstream text;
+  text << world_content.rdbuf();
+  sources.push_back(CSource{ filename, text.str(), -1, {} });
 
-  // Read tokens from the stream
-  if (!LoadTokens(world_content, 0))
+  if (!LoadTokens(0, 0))
     return false;
 
   return LoadCommon();
@@ -132,24 +148,21 @@ bool Worldfile::Load(std::istream &world_content, const std::string &filename)
 bool Worldfile::Load(const std::string &filename)
 {
   this->filename = filename;
-
-  // Open the file
-  FILE *file = FileOpen(this->filename, "r");
-  if (!file) {
-    PRINT_ERR2("unable to open world file %s : %s", this->filename.c_str(), strerror(errno));
-    return false;
-  }
-
   ClearTokens();
 
-  // Read tokens from the file
-  if (!LoadTokens(file, 0)) {
-    // DumpTokens();
-    fclose(file);
+  std::string resolved, text;
+  if (!ReadSource(filename, resolved, text)) {
+    PRINT_ERR2("unable to open world file %s : %s", filename.c_str(), strerror(errno));
     return false;
   }
+  // If the file was found through STAGEPATH, later relative paths (includes,
+  // bitmaps) are relative to where it was found.
+  this->filename = resolved;
+  sources.push_back(CSource{ filename, text, -1, {} });
 
-  fclose(file);
+  if (!LoadTokens(0, 0))
+    return false;
+
   return LoadCommon();
 }
 
@@ -158,10 +171,8 @@ bool Worldfile::LoadCommon()
   read_errors = 0;
 
   // Parse the tokens to identify entities
-  if (!ParseTokens()) {
-    // DumpTokens();
+  if (!ParseTokens())
     return false;
-  }
 
   // Dump contents and exit if this file is meant for debugging only.
   // Load() still returns false so nothing is simulated; callers use
@@ -192,8 +203,6 @@ bool Worldfile::LoadCommon()
   else if (unita == "radians")
     this->unit_angle = 1;
 
-  // printf( "f: %s\n", this->filename.c_str() );
-
   return true;
 }
 
@@ -201,12 +210,8 @@ bool Worldfile::LoadCommon()
 // Save world to file
 bool Worldfile::Save(const std::string &filename)
 {
-  // Debugging
-  // DumpProperties();
-
   // Open file
   FILE *file = fopen(filename.c_str(), "w+");
-  // FILE *file = FileOpen(filename, "w+");
   if (!file) {
     PRINT_ERR2("unable to save world file %s : %s", filename.c_str(), strerror(errno));
     return false;
@@ -234,13 +239,12 @@ bool Worldfile::WarnUnused()
   for (CProperty *property : property_order) {
     if (!property->used) {
       const char *type = GetEntityType(property->entity);
-      PRINT_WARN4("%s:%d : property '%s' in '%s' is not used (misspelled, or not valid here?)",
-                  this->filename.c_str(), property->line, property->name.c_str(),
-                  (type && type[0]) ? type : "world");
+      Report(false, property->token,
+             "property '%s' in '%s' is not used (misspelled, or not valid here?)",
+             property->name.c_str(), (type && type[0]) ? type : "world");
       unused = true;
     }
   }
-  fflush(stdout); // warnings go to stdout; don't leave them in a buffer
 
   return unused;
 }
@@ -265,638 +269,285 @@ void Worldfile::MarkUsed(int entity)
 }
 
 ///////////////////////////////////////////////////////////////////////////
-// Load tokens from a stream.
-bool Worldfile::LoadTokens(std::istream &content, int include)
+// Messages
+
+void Worldfile::ReportAt(bool error, int source, int line, int col, const std::string &message)
 {
-  int line;
-  char token[256];
+  // Errors and warnings both go to stderr, so they stay in order.
+  fprintf(stderr, "%s: ", error ? "\033[41merr\033[0m" : "\033[44mwarn\033[0m");
+  if (source >= 0 && source < (int)sources.size())
+    fprintf(stderr, "%s:%d:%d: ", sources[source].name.c_str(), line, col);
+  fprintf(stderr, "%s\n", message.c_str());
 
-  line = 1;
+  if (source >= 0 && source < (int)sources.size()) {
+    // quote the line, with a caret under the column. Index the line starts
+    // once per file, so many messages about a big file stay cheap.
+    CSource &src = sources[source];
+    const std::string &text = src.text;
+    if (src.line_starts.empty()) {
+      src.line_starts.push_back(0);
+      for (size_t i = 0; i < text.size(); ++i)
+        if (text[i] == '\n' || (text[i] == '\r' && (i + 1 >= text.size() || text[i + 1] != '\n')))
+          src.line_starts.push_back(i + 1);
+    }
+    const size_t start = (line >= 1 && line <= (int)src.line_starts.size())
+        ? src.line_starts[line - 1]
+        : text.size();
+    size_t end = text.find_first_of("\r\n", start);
+    if (end == std::string::npos)
+      end = text.size();
+    if (start < text.size()) {
+      const std::string quoted(text, start, end - start);
+      // keep tabs in the caret line so it lines up under the quoted text
+      std::string caret;
+      for (int c = 0; c < col - 1 && c < (int)quoted.size(); ++c)
+        caret += (quoted[c] == '\t') ? '\t' : ' ';
+      fprintf(stderr, "%6d | %s\n       | %s^\n", line, quoted.c_str(), caret.c_str());
+    }
 
-  while (true) {
-    int ch = content.get();
-    if (ch == EOF)
-      break;
+    // where this file was included from, innermost first
+    for (int s = source; sources[s].included_from >= 0;) {
+      const int inc = sources[s].included_from;
+      fprintf(stderr, "       (in file included from %s)\n", Where(inc).c_str());
+      s = tokens[inc].source;
+    }
+  }
 
-    if ((char)ch == '#') {
-      content.putback(ch);
-      if (!LoadTokenComment(content, &line, include))
+  // which macros were being expanded, innermost first
+  for (int m = (int)macro_expansion.size() - 1; m >= 0; --m)
+    fprintf(stderr, "       (while expanding macro '%s' used at %s)\n",
+            macro_expansion[m]->macroname.c_str(), Where(expansion_sites[m]).c_str());
+}
+
+void Worldfile::Report(bool error, int token, const char *format, ...)
+{
+  char message[1024];
+  va_list args;
+  va_start(args, format);
+  vsnprintf(message, sizeof(message), format, args);
+  va_end(args);
+
+  if (token >= 0 && token < (int)tokens.size()) {
+    const CToken &t = tokens[token];
+    ReportAt(error, t.source, t.line, t.col, message);
+  } else
+    ReportAt(error, -1, 0, 0, std::string(filename) + ": " + message);
+}
+
+std::string Worldfile::Where(int token) const
+{
+  if (token < 0 || token >= (int)tokens.size())
+    return filename;
+  const CToken &t = tokens[token];
+  return sources[t.source].name + ":" + std::to_string(t.line) + ":" + std::to_string(t.col);
+}
+
+std::string Worldfile::Describe(int token) const
+{
+  if (token < 0 || token >= (int)tokens.size())
+    return "the end of the file";
+  const CToken &t = tokens[token];
+  switch (t.type) {
+  case TokenWord: return "the word '" + t.value + "'";
+  case TokenNum: return "the number " + t.value;
+  case TokenString: return "the string \"" + t.value + "\"";
+  case TokenOpenEntity: return "'('";
+  case TokenCloseEntity: return "')'";
+  case TokenOpenTuple: return "'['";
+  case TokenCloseTuple: return "']'";
+  case TokenEOL: return "the end of the line";
+  case TokenComment: return "a comment";
+  default: return "'" + t.value + "'";
+  }
+}
+
+///////////////////////////////////////////////////////////////////////////
+// Tokenizer: one pass over a file's text. Tokens keep everything,
+// including spaces, comments and newlines, because Save() writes the token
+// list back out.
+
+static inline bool IsWordChar(char c)
+{
+  return isalnum((unsigned char)c) || c == '.' || c == '-' || c == '_' || c == '[' || c == ']';
+}
+
+static inline bool IsNumChar(char c)
+{
+  return c != 0 && strchr("+-.0123456789", c) != NULL;
+}
+
+bool Worldfile::LoadTokens(int source, int include)
+{
+  const std::string &text = sources[source].text;
+  const size_t n = text.size();
+  size_t pos = 0;
+  int line = 1;
+  size_t line_start = 0;
+
+  while (pos < n) {
+    const char ch = text[pos];
+    const size_t start = pos;
+    const int col = (int)(start - line_start) + 1;
+
+    if (ch == '#') { // comment, to the end of the line
+      while (pos < n && text[pos] != '\n' && text[pos] != '\r')
+        pos++;
+      AddToken(TokenComment, text.substr(start, pos - start), include, source, line, col);
+    } else if (isalpha((unsigned char)ch)) {
+      while (pos < n && IsWordChar(text[pos]))
+        pos++;
+      AddToken(TokenWord, text.substr(start, pos - start), include, source, line, col);
+      if (tokens.back().value == "include"
+          && !LoadTokenInclude(source, include, pos, line, line_start))
         return false;
-    } else if (isalpha(ch)) {
-      content.putback(ch);
-      if (!LoadTokenWord(content, &line, include))
-        return false;
-    } else if (strchr("+-.0123456789", ch)) {
-      content.putback(ch);
-      if (!LoadTokenNum(content, &line, include))
-        return false;
-    } else if (isblank(ch)) {
-      content.putback(ch);
-      if (!LoadTokenSpace(content, &line, include))
-        return false;
+    } else if (IsNumChar(ch)) {
+      while (pos < n && IsNumChar(text[pos]))
+        pos++;
+      AddToken(TokenNum, text.substr(start, pos - start), include, source, line, col);
+    } else if (ch == ' ' || ch == '\t') {
+      while (pos < n && (text[pos] == ' ' || text[pos] == '\t'))
+        pos++;
+      AddToken(TokenSpace, text.substr(start, pos - start), include, source, line, col);
     } else if (ch == '"') {
-      content.putback(ch);
-      if (!LoadTokenString(content, &line, include))
+      pos++;
+      while (pos < n && text[pos] != '"' && text[pos] != '\n' && text[pos] != '\r')
+        pos++;
+      if (pos >= n || text[pos] != '"') {
+        ReportAt(true, source, line, col, "string is not closed: missing '\"' before the end of the line");
         return false;
-    } else if (strchr("(", ch)) {
-      token[0] = ch;
-      token[1] = 0;
-      AddToken(TokenOpenEntity, token, include);
-    } else if (strchr(")", ch)) {
-      token[0] = ch;
-      token[1] = 0;
-      AddToken(TokenCloseEntity, token, include);
-    } else if (strchr("[", ch)) {
-      token[0] = ch;
-      token[1] = 0;
-      AddToken(TokenOpenTuple, token, include);
-    } else if (strchr("]", ch)) {
-      token[0] = ch;
-      token[1] = 0;
-      AddToken(TokenCloseTuple, token, include);
-    } else if (0x0d == ch) {
-      ch = content.get();
-      if (0x0a != ch)
-        content.putback(ch);
-      line++;
-      AddToken(TokenEOL, "\n", include);
-    } else if (0x0a == ch) {
-      ch = content.get();
-      if (0x0d != ch)
-        content.putback(ch);
-      line++;
-      AddToken(TokenEOL, "\n", include);
-    } else {
-      TOKEN_ERR("syntax error", line);
-      return false;
-    }
-  }
-
-  return true;
-}
-
-// Load tokens from a file.
-bool Worldfile::LoadTokens(FILE *file, int include)
-{
-  int line;
-  char token[256];
-
-  line = 1;
-
-  while (true) {
-    int ch = fgetc(file);
-    if (ch == EOF)
-      break;
-
-    if ((char)ch == '#') {
-      ungetc(ch, file);
-      if (!LoadTokenComment(file, &line, include))
-        return false;
-    } else if (isalpha(ch)) {
-      ungetc(ch, file);
-      if (!LoadTokenWord(file, &line, include))
-        return false;
-    } else if (strchr("+-.0123456789", ch)) {
-      ungetc(ch, file);
-      if (!LoadTokenNum(file, &line, include))
-        return false;
-    } else if (isblank(ch)) {
-      ungetc(ch, file);
-      if (!LoadTokenSpace(file, &line, include))
-        return false;
-    } else if (ch == '"') {
-      ungetc(ch, file);
-      if (!LoadTokenString(file, &line, include))
-        return false;
-    } else if (strchr("(", ch)) {
-      token[0] = ch;
-      token[1] = 0;
-      AddToken(TokenOpenEntity, token, include);
-    } else if (strchr(")", ch)) {
-      token[0] = ch;
-      token[1] = 0;
-      AddToken(TokenCloseEntity, token, include);
-    } else if (strchr("[", ch)) {
-      token[0] = ch;
-      token[1] = 0;
-      AddToken(TokenOpenTuple, token, include);
-    } else if (strchr("]", ch)) {
-      token[0] = ch;
-      token[1] = 0;
-      AddToken(TokenCloseTuple, token, include);
-    } else if (0x0d == ch) {
-      ch = fgetc(file);
-      if (0x0a != ch)
-        ungetc(ch, file);
-      line++;
-      AddToken(TokenEOL, "\n", include);
-    } else if (0x0a == ch) {
-      ch = fgetc(file);
-      if (0x0d != ch)
-        ungetc(ch, file);
-      line++;
-      AddToken(TokenEOL, "\n", include);
-    } else {
-      TOKEN_ERR("syntax error", line);
-      return false;
-    }
-  }
-
-  return true;
-}
-
-///////////////////////////////////////////////////////////////////////////
-// Read in a comment token
-bool Worldfile::LoadTokenComment(FILE *file, int *, int include)
-{
-  char token[256];
-
-  int len = 0;
-  memset(token, 0, sizeof(token));
-
-  while (true) {
-    int ch = fgetc(file);
-
-    if (ch == EOF) {
-      AddToken(TokenComment, token, include);
-      return true;
-    } else if (0x0a == ch || 0x0d == ch) {
-      ungetc(ch, file);
-      AddToken(TokenComment, token, include);
-      return true;
-    } else
-      token[len++] = ch;
-  }
-  return true;
-}
-
-bool Worldfile::LoadTokenComment(std::istream &content, int *, int include)
-{
-  char token[256];
-
-  int len = 0;
-  memset(token, 0, sizeof(token));
-
-  while (true) {
-    int ch = content.get();
-
-    if (ch == EOF) {
-      AddToken(TokenComment, token, include);
-      return true;
-    } else if (0x0a == ch || 0x0d == ch) {
-      content.putback(ch);
-      AddToken(TokenComment, token, include);
-      return true;
-    } else
-      token[len++] = ch;
-  }
-  return true;
-}
-///////////////////////////////////////////////////////////////////////////
-// Read in a word token
-bool Worldfile::LoadTokenWord(FILE *file, int *line, int include)
-{
-  char token[256];
-
-  int len = 0;
-  memset(token, 0, sizeof(token));
-
-  while (true) {
-    int ch = fgetc(file);
-
-    if (ch == EOF) {
-      AddToken(TokenWord, token, include);
-      return true;
-    } else if (isalpha(ch) || isdigit(ch) || strchr(".-_[]", ch)) {
-      token[len++] = ch;
-    } else {
-      if (strcmp(token, "include") == 0) {
-        ungetc(ch, file);
-        AddToken(TokenWord, token, include);
-        if (!LoadTokenInclude(file, line, include))
-          return false;
-      } else {
-        ungetc(ch, file);
-        AddToken(TokenWord, token, include);
       }
-      return true;
-    }
-  }
-  assert(false);
-  return false;
-}
-
-bool Worldfile::LoadTokenWord(std::istream &content, int *line, int include)
-{
-  char token[256];
-
-  int len = 0;
-  memset(token, 0, sizeof(token));
-
-  while (true) {
-    int ch = content.get();
-
-    if (ch == EOF) {
-      AddToken(TokenWord, token, include);
-      return true;
-    } else if (isalpha(ch) || isdigit(ch) || strchr(".-_[]", ch)) {
-      token[len++] = ch;
+      AddToken(TokenString, text.substr(start + 1, pos - start - 1), include, source, line, col);
+      pos++;
+    } else if (ch == '(' || ch == ')' || ch == '[' || ch == ']') {
+      const int type = ch == '(' ? TokenOpenEntity
+          : ch == ')'            ? TokenCloseEntity
+          : ch == '['            ? TokenOpenTuple
+                                 : TokenCloseTuple;
+      AddToken(type, std::string(1, ch), include, source, line, col);
+      pos++;
+    } else if (ch == '\r' || ch == '\n') {
+      // CR, LF, CR LF and LF CR are each one end of line
+      pos++;
+      if (pos < n && (text[pos] == '\r' || text[pos] == '\n') && text[pos] != ch)
+        pos++;
+      AddToken(TokenEOL, "\n", include, source, line, col);
+      line++;
+      line_start = pos;
     } else {
-      if (strcmp(token, "include") == 0) {
-        content.putback(ch);
-        AddToken(TokenWord, token, include);
-        if (!LoadTokenInclude(content, line, include))
-          return false;
-      } else {
-        content.putback(ch);
-        AddToken(TokenWord, token, include);
-      }
-      return true;
-    }
-  }
-  assert(false);
-  return false;
-}
-///////////////////////////////////////////////////////////////////////////
-// Load an include token; this will load the include file.
-bool Worldfile::LoadTokenInclude(FILE *file, int *line, int include)
-{
-  const char *filename;
-  char *fullpath;
-
-  int ch = fgetc(file);
-
-  if (ch == EOF) {
-    TOKEN_ERR("incomplete include statement", *line);
-    return false;
-  } else if (!isblank(ch)) {
-    TOKEN_ERR("syntax error in include statement", *line);
-    return false;
-  }
-
-  ungetc(ch, file);
-  if (!LoadTokenSpace(file, line, include))
-    return false;
-
-  ch = fgetc(file);
-
-  if (ch == EOF) {
-    TOKEN_ERR("incomplete include statement", *line);
-    return false;
-  } else if (ch != '"') {
-    TOKEN_ERR("syntax error in include statement", *line);
-    return false;
-  }
-
-  ungetc(ch, file);
-  if (!LoadTokenString(file, line, include))
-    return false;
-
-  // This is the basic filename
-  filename = GetTokenValue(this->tokens.size() - 1);
-
-  // Now do some manipulation.  If its a relative path,
-  // we append the path of the world file.
-  if (filename[0] == '/' || filename[0] == '~') {
-    fullpath = strdup(filename);
-  } else if (this->filename[0] == '/' || this->filename[0] == '~') {
-    // Note that dirname() modifies the contents, so
-    // we need to make a copy of the filename.
-    // There's no bounds-checking, but what the heck.
-    char *tmp = strdup(this->filename.c_str());
-    fullpath = new char[PATH_MAX];
-    memset(fullpath, 0, PATH_MAX);
-    strcat(fullpath, dirname(tmp));
-    strcat(fullpath, "/");
-    strcat(fullpath, filename);
-    assert(strlen(fullpath) + 1 < PATH_MAX);
-    free(tmp);
-  } else {
-    // Note that dirname() modifies the contents, so
-    // we need to make a copy of the filename.
-    // There's no bounds-checking, but what the heck.
-    char *tmp = strdup(this->filename.c_str());
-    fullpath = new char[PATH_MAX];
-    char *dummy = getcwd(fullpath, PATH_MAX);
-    if (!dummy) {
-      PRINT_ERR2("unable to get cwd %d: %s", errno, strerror(errno));
-      if (tmp)
-        free(tmp);
-      delete[] fullpath;
+      char message[256];
+      if (ch == ',')
+        snprintf(message, sizeof message, "unexpected ','; separate values with spaces, not commas");
+      else if (ch == '=')
+        snprintf(message, sizeof message, "unexpected '='; write 'name value', not 'name = value'");
+      else if (ch == '{' || ch == '}')
+        snprintf(message, sizeof message, "unexpected '%c'; use ( ) around a model's properties", ch);
+      else if (ch == ';')
+        snprintf(message, sizeof message, "unexpected ';'; lines don't need a terminator");
+      else if (ch == '\'')
+        snprintf(message, sizeof message, "unexpected \"'\"; strings use double quotes");
+      else if (isprint((unsigned char)ch))
+        snprintf(message, sizeof message, "unexpected character '%c'", ch);
+      else
+        snprintf(message, sizeof message, "unexpected byte 0x%02x", (unsigned char)ch);
+      ReportAt(true, source, line, col, message);
       return false;
     }
-    strcat(fullpath, "/");
-    strcat(fullpath, dirname(tmp));
-    strcat(fullpath, "/");
-    strcat(fullpath, filename);
-    assert(strlen(fullpath) + 1 < PATH_MAX);
+  }
+  return true;
+}
+
+bool Worldfile::LoadTokenInclude(int source, int include, size_t &pos, int &line,
+                                 size_t &line_start)
+{
+  const std::string &text = sources[source].text;
+  const size_t n = text.size();
+  const int include_token = (int)tokens.size() - 1;
+  const char *usage = "include needs a file name in quotes: include \"file.inc\"";
+
+  // blanks, then the quoted file name
+  if (pos >= n || (text[pos] != ' ' && text[pos] != '\t')) {
+    Report(true, include_token, "%s", usage);
+    return false;
+  }
+  const size_t space = pos;
+  while (pos < n && (text[pos] == ' ' || text[pos] == '\t'))
+    pos++;
+  AddToken(TokenSpace, text.substr(space, pos - space), include, source, line,
+           (int)(space - line_start) + 1);
+
+  if (pos >= n || text[pos] != '"') {
+    ReportAt(true, source, line, (int)(pos - line_start) + 1, usage);
+    return false;
+  }
+  const size_t quote = pos++;
+  while (pos < n && text[pos] != '"' && text[pos] != '\n' && text[pos] != '\r')
+    pos++;
+  if (pos >= n || text[pos] != '"') {
+    ReportAt(true, source, line, (int)(quote - line_start) + 1,
+             "string is not closed: missing '\"' before the end of the line");
+    return false;
+  }
+  const std::string name(text, quote + 1, pos - quote - 1);
+  AddToken(TokenString, name, include, source, line, (int)(quote - line_start) + 1);
+  const int name_token = (int)tokens.size() - 1;
+  pos++;
+
+  // A relative name is relative to the world file's directory (as it has
+  // always been, also for includes inside include files).
+  std::string fullpath;
+  if (name[0] == '/' || name[0] == '~')
+    fullpath = name;
+  else {
+    char *tmp = strdup(this->filename.c_str());
+    const std::string dir(dirname(tmp));
     free(tmp);
+    if (this->filename[0] == '/' || this->filename[0] == '~')
+      fullpath = dir + "/" + name;
+    else {
+      char cwd[PATH_MAX];
+      if (!getcwd(cwd, sizeof cwd)) {
+        PRINT_ERR2("unable to get cwd %d: %s", errno, strerror(errno));
+        return false;
+      }
+      fullpath = std::string(cwd) + "/" + dir + "/" + name;
+    }
   }
 
-  printf("[Include %s]", filename);
+  printf("[Include %s]", name.c_str());
   fflush(stdout);
 
-  // Open the include file
-  FILE *infile = FileOpen(fullpath, "r");
-  if (!infile) {
-    PRINT_ERR2("unable to open include file %s : %s", fullpath, strerror(errno));
-    // free(fullpath);
-    delete[] fullpath;
+  std::string resolved, included;
+  if (!ReadSource(fullpath, resolved, included)) {
+    Report(true, name_token, "unable to open include file \"%s\": %s", name.c_str(),
+           strerror(errno));
     return false;
   }
 
-  // Terminate the include line
-  AddToken(TokenEOL, "\n", include);
+  // Terminate the include line (the newline itself is skipped below)
+  AddToken(TokenEOL, "\n", include, source, line, (int)(pos - line_start) + 1);
 
-  // DumpTokens();
-
-  // Read tokens from the file
-  if (!LoadTokens(infile, include + 1)) {
-    fclose(infile);
-    // DumpTokens();
-    // free(fullpath);
-    delete[] fullpath;
+  sources.push_back(CSource{ name, included, include_token, {} });
+  if (!LoadTokens((int)sources.size() - 1, include + 1))
     return false;
+
+  // Skip the rest of the include line, including its newline. Anything
+  // there besides blanks is lost (it is not in the token list), so say so.
+  const size_t rest = pos;
+  while (pos < n && text[pos] != '\n' && text[pos] != '\r')
+    pos++;
+  if (text.find_first_not_of(" \t", rest) < pos)
+    ReportAt(false, source, line, (int)(text.find_first_not_of(" \t", rest) - line_start) + 1,
+             "text after an include on the same line is ignored");
+  if (pos < n) {
+    const char eol = text[pos++];
+    if (pos < n && (text[pos] == '\r' || text[pos] == '\n') && text[pos] != eol)
+      pos++;
+    line++;
+    line_start = pos;
   }
-
-  // done with the include file
-  fclose(infile);
-
-  // consume the rest of the include line XX a bit of a hack - assumes
-  // that an include is the last thing on a line
-  // (stop at EOF too: an include on the last line may have no newline)
-  while (ch != '\n' && ch != EOF)
-    ch = fgetc(file);
-
-  delete[] fullpath;
   return true;
 }
 
-bool Worldfile::LoadTokenInclude(std::istream &content, int *line, int include)
-{
-  const char *filename;
-  char *fullpath;
-
-  int ch = content.get();
-
-  if (ch == EOF) {
-    TOKEN_ERR("incomplete include statement", *line);
-    return false;
-  } else if (!isblank(ch)) {
-    TOKEN_ERR("syntax error in include statement", *line);
-    return false;
-  }
-
-  content.putback(ch);
-  if (!LoadTokenSpace(content, line, include))
-    return false;
-
-  ch = content.get();
-
-  if (ch == EOF) {
-    TOKEN_ERR("incomplete include statement", *line);
-    return false;
-  } else if (ch != '"') {
-    TOKEN_ERR("syntax error in include statement", *line);
-    return false;
-  }
-
-  content.putback(ch);
-  if (!LoadTokenString(content, line, include))
-    return false;
-
-  // This is the basic filename
-  filename = GetTokenValue(this->tokens.size() - 1);
-
-  // Now do some manipulation.  If its a relative path,
-  // we append the path of the world file.
-  if (filename[0] == '/' || filename[0] == '~') {
-    fullpath = strdup(filename);
-  } else if (this->filename[0] == '/' || this->filename[0] == '~') {
-    // Note that dirname() modifies the contents, so
-    // we need to make a copy of the filename.
-    // There's no bounds-checking, but what the heck.
-    char *tmp = strdup(this->filename.c_str());
-    fullpath = new char[PATH_MAX];
-    memset(fullpath, 0, PATH_MAX);
-    strcat(fullpath, dirname(tmp));
-    strcat(fullpath, "/");
-    strcat(fullpath, filename);
-    assert(strlen(fullpath) + 1 < PATH_MAX);
-    free(tmp);
-  } else {
-    // Note that dirname() modifies the contents, so
-    // we need to make a copy of the filename.
-    // There's no bounds-checking, but what the heck.
-    char *tmp = strdup(this->filename.c_str());
-    fullpath = new char[PATH_MAX];
-    char *dummy = getcwd(fullpath, PATH_MAX);
-    if (!dummy) {
-      PRINT_ERR2("unable to get cwd %d: %s", errno, strerror(errno));
-      if (tmp)
-        free(tmp);
-      delete[] fullpath;
-      return false;
-    }
-    strcat(fullpath, "/");
-    strcat(fullpath, dirname(tmp));
-    strcat(fullpath, "/");
-    strcat(fullpath, filename);
-    assert(strlen(fullpath) + 1 < PATH_MAX);
-    free(tmp);
-  }
-
-  printf("[Include %s]", filename);
-  fflush(stdout);
-
-  // Open the include file
-  FILE *infile = FileOpen(fullpath, "r");
-  if (!infile) {
-    PRINT_ERR2("unable to open include file %s : %s", fullpath, strerror(errno));
-    // free(fullpath);
-    delete[] fullpath;
-    return false;
-  }
-
-  // Terminate the include line
-  AddToken(TokenEOL, "\n", include);
-
-  // DumpTokens();
-
-  // Read tokens from the file
-  if (!LoadTokens(infile, include + 1)) {
-    fclose(infile);
-    // DumpTokens();
-    // free(fullpath);
-    delete[] fullpath;
-    return false;
-  }
-
-  // done with the include file
-  fclose(infile);
-
-  // consume the rest of the include line XX a bit of a hack - assumes
-  // that an include is the last thing on a line
-  // (stop at EOF too: an include on the last line may have no newline)
-  while (ch != '\n' && ch != EOF)
-    ch = content.get();
-
-  delete[] fullpath;
-  return true;
-}
-
-///////////////////////////////////////////////////////////////////////////
-// Read in a number token
-bool Worldfile::LoadTokenNum(FILE *file, int *, int include)
-{
-  char token[256];
-
-  int len = 0;
-  memset(token, 0, sizeof(token));
-
-  while (true) {
-    int ch = fgetc(file);
-
-    if (ch == EOF) {
-      AddToken(TokenNum, token, include);
-      return true;
-    } else if (strchr("+-.0123456789", ch)) {
-      token[len++] = ch;
-    } else {
-      AddToken(TokenNum, token, include);
-      ungetc(ch, file);
-      return true;
-    }
-  }
-  assert(false);
-  return false;
-}
-bool Worldfile::LoadTokenNum(std::istream &content, int *, int include)
-{
-  char token[256];
-
-  int len = 0;
-  memset(token, 0, sizeof(token));
-
-  while (true) {
-    int ch = content.get();
-
-    if (ch == EOF) {
-      AddToken(TokenNum, token, include);
-      return true;
-    } else if (strchr("+-.0123456789", ch)) {
-      token[len++] = ch;
-    } else {
-      AddToken(TokenNum, token, include);
-      content.putback(ch);
-      return true;
-    }
-  }
-  assert(false);
-  return false;
-}
-///////////////////////////////////////////////////////////////////////////
-// Read in a string token
-bool Worldfile::LoadTokenString(FILE *file, int *line, int include)
-{
-  char token[256];
-
-  int len = 0;
-  memset(token, 0, sizeof(token));
-
-  int ch = fgetc(file);
-
-  while (true) {
-    ch = fgetc(file);
-
-    if (EOF == ch || 0x0a == ch || 0x0d == ch) {
-      TOKEN_ERR("unterminated string constant", *line);
-      return false;
-    } else if (ch == '"') {
-      AddToken(TokenString, token, include);
-      return true;
-    } else {
-      token[len++] = ch;
-    }
-  }
-  assert(false);
-  return false;
-}
-bool Worldfile::LoadTokenString(std::istream &content, int *line, int include)
-{
-  char token[256];
-
-  int len = 0;
-  memset(token, 0, sizeof(token));
-
-  int ch = content.get();
-
-  while (true) {
-    ch = content.get();
-
-    if (EOF == ch || 0x0a == ch || 0x0d == ch) {
-      TOKEN_ERR("unterminated string constant", *line);
-      return false;
-    } else if (ch == '"') {
-      AddToken(TokenString, token, include);
-      return true;
-    } else {
-      token[len++] = ch;
-    }
-  }
-  assert(false);
-  return false;
-}
-///////////////////////////////////////////////////////////////////////////
-// Read in a whitespace token
-bool Worldfile::LoadTokenSpace(FILE *file, int *, int include)
-{
-  char token[256];
-
-  int len = 0;
-  memset(token, 0, sizeof(token));
-
-  while (true) {
-    int ch = fgetc(file);
-
-    if (ch == EOF) {
-      AddToken(TokenSpace, token, include);
-      return true;
-    } else if (isblank(ch)) {
-      token[len++] = ch;
-    } else {
-      AddToken(TokenSpace, token, include);
-      ungetc(ch, file);
-      return true;
-    }
-  }
-  assert(false);
-  return false;
-}
-bool Worldfile::LoadTokenSpace(std::istream &content, int *, int include)
-{
-  char token[256];
-
-  int len = 0;
-  memset(token, 0, sizeof(token));
-
-  while (true) {
-    int ch = content.get();
-
-    if (ch == EOF) {
-      AddToken(TokenSpace, token, include);
-      return true;
-    } else if (isblank(ch)) {
-      token[len++] = ch;
-    } else {
-      AddToken(TokenSpace, token, include);
-      content.putback(ch);
-      return true;
-    }
-  }
-  assert(false);
-  return false;
-}
 ///////////////////////////////////////////////////////////////////////////
 // Save tokens to a file.
 bool Worldfile::SaveTokens(FILE *file)
@@ -919,14 +570,15 @@ bool Worldfile::SaveTokens(FILE *file)
 void Worldfile::ClearTokens()
 {
   tokens.clear();
+  sources.clear();
 }
 
 ///////////////////////////////////////////////////////////////////////////
 // Add a token to the token list
-bool Worldfile::AddToken(int type, const char *value, int include)
+void Worldfile::AddToken(int type, const std::string &value, int include, int source, int line,
+                         int col)
 {
-  tokens.push_back(CToken(include, type, value));
-  return true;
+  tokens.emplace_back(include, type, value, source, line, col);
 }
 
 ///////////////////////////////////////////////////////////////////////////
@@ -956,9 +608,7 @@ void Worldfile::DumpTokens()
   printf("\n## begin tokens\n");
   printf("## %4d : ", line);
 
-  for (const CToken &tok : tokens)
-  // for (int i = 0; i < this->token_count; i++)
-  {
+  for (const CToken &tok : tokens) {
     if (tok.value[0] == '\n')
       printf("[\\n]\n## %4d : %02d ", ++line, tok.include);
     else
@@ -969,100 +619,86 @@ void Worldfile::DumpTokens()
 }
 
 ///////////////////////////////////////////////////////////////////////////
+// Parser. Positions for messages come from the tokens themselves.
+
 // Parse tokens into entities and properties.
 bool Worldfile::ParseTokens()
 {
-  int entity;
-  int line;
-
   ClearEntities();
   ClearProperties();
 
   // Add in the "global" entity.
-  entity = AddEntity(-1, "");
-  line = 1;
+  const int entity = AddEntity(-1, "");
 
   for (int i = 0; i < (int)this->tokens.size(); i++) {
-    CToken *token = &this->tokens[0] + i;
+    const CToken &token = tokens[i];
 
-    switch (token->type) {
+    switch (token.type) {
     case TokenWord:
-      if (token->value == "include") {
-        if (!ParseTokenInclude(&i, &line))
+      if (token.value == "include") {
+        if (!ParseTokenInclude(&i))
           return false;
-      } else if (token->value == "define") {
-        if (!ParseTokenDefine(&i, &line))
+      } else if (token.value == "define") {
+        if (!ParseTokenDefine(&i))
           return false;
       } else {
-        if (!ParseTokenWord(entity, &i, &line))
+        if (!ParseTokenWord(entity, &i))
           return false;
       }
       break;
     case TokenComment: break;
     case TokenSpace: break;
-    case TokenEOL: line++; break;
-    default: PARSE_ERR("syntax error 1", line); return false;
+    case TokenEOL: break;
+    case TokenCloseEntity: Report(true, i, "')' without a matching '('"); return false;
+    default:
+      Report(true, i, "expected a property or model name, found %s", Describe(i).c_str());
+      return false;
     }
   }
   return true;
 }
 
-///////////////////////////////////////////////////////////////////////////
-// Parse an include statement
-bool Worldfile::ParseTokenInclude(int *index, int *line)
+// Parse an include statement (its file was read by the tokenizer)
+bool Worldfile::ParseTokenInclude(int *index)
 {
   for (int i = *index + 1; i < (int)this->tokens.size(); i++) {
-    CToken *token = &this->tokens[i];
-
-    switch (token->type) {
+    switch (tokens[i].type) {
     case TokenString: break;
     case TokenSpace: break;
-    case TokenEOL:
-      *index = i;
-      (*line)++;
-      return true;
-    default: PARSE_ERR("syntax error in include statement", *line); return false;
+    case TokenEOL: *index = i; return true;
+    default:
+      Report(true, i, "unexpected %s after include \"file\"", Describe(i).c_str());
+      return false;
     }
   }
-  PARSE_ERR("incomplete include statement", *line);
+  Report(true, *index, "incomplete include statement");
   return false;
 }
 
-///////////////////////////////////////////////////////////////////////////
-// Parse a macro definition
-bool Worldfile::ParseTokenDefine(int *index, int *line)
+// Parse a macro definition: define <name> <type> ( <body> )
+bool Worldfile::ParseTokenDefine(int *index)
 {
-  const char *macroname, *entityname;
-  int starttoken;
-
-  macroname = NULL;
-  entityname = NULL;
-  starttoken = -1;
+  int nametoken = -1, typetoken = -1;
+  const char *usage = "a macro definition looks like: define <name> <type> ( ... )";
 
   for (int i = *index + 1, count = 0; i < (int)this->tokens.size(); i++) {
-    CToken *token = &this->tokens[i];
+    const CToken &token = tokens[i];
 
-    switch (token->type) {
+    switch (token.type) {
     case TokenWord:
       if (count == 0) {
-        if (macroname == NULL)
-          macroname = GetTokenValue(i);
-        else if (entityname == NULL) {
-          entityname = GetTokenValue(i);
-          starttoken = i;
-        } else {
-          PARSE_ERR("extra tokens in macro definition", *line);
+        if (nametoken < 0)
+          nametoken = i;
+        else if (typetoken < 0)
+          typetoken = i;
+        else {
+          Report(true, i, "extra word '%s' in the definition of macro '%s'; %s",
+                 token.value.c_str(), tokens[nametoken].value.c_str(), usage);
           return false;
         }
-      } else {
-        if (macroname == NULL) {
-          PARSE_ERR("missing name in macro definition", *line);
-          return false;
-        }
-        if (entityname == NULL) {
-          PARSE_ERR("missing name in macro definition", *line);
-          return false;
-        }
+      } else if (nametoken < 0 || typetoken < 0) {
+        Report(true, *index, "missing name in macro definition; %s", usage);
+        return false;
       }
       break;
     case TokenOpenEntity: count++; break;
@@ -1070,56 +706,63 @@ bool Worldfile::ParseTokenDefine(int *index, int *line)
       count--;
       if (count == 0) {
         // "define name ( )" or "define ( )": no entity type to expand to
-        if (macroname == NULL || entityname == NULL) {
-          PARSE_ERR("missing name in macro definition", *line);
+        if (nametoken < 0 || typetoken < 0) {
+          Report(true, *index, "missing name in macro definition; %s", usage);
           return false;
         }
-        AddMacro(macroname, entityname, *line, starttoken, i);
+        AddMacro(nametoken, typetoken, i);
         *index = i;
         return true;
       }
       if (count < 0) {
-        PARSE_ERR("misplaced ')'", *line);
+        Report(true, i, "')' without a matching '('");
         return false;
       }
       break;
     default: break;
     }
   }
-  PARSE_ERR("missing ')'", *line);
+  Report(true, *index, "macro definition is never closed: missing ')'");
   return false;
 }
 
-///////////////////////////////////////////////////////////////////////////
 // Parse something starting with a word; could be a entity or an property.
-bool Worldfile::ParseTokenWord(int entity, int *index, int *line)
+bool Worldfile::ParseTokenWord(int entity, int *index)
 {
-  for (int i = *index + 1; i < (int)this->tokens.size(); i++) {
-    CToken *token = &this->tokens[i];
+  const char *name = tokens[*index].value.c_str();
 
-    switch (token->type) {
+  for (int i = *index + 1; i < (int)this->tokens.size(); i++) {
+    const CToken &token = tokens[i];
+
+    switch (token.type) {
     case TokenComment: break;
     case TokenSpace: break;
-    case TokenEOL: (*line)++; break;
-    case TokenOpenEntity: return ParseTokenEntity(entity, index, line);
+    case TokenEOL: break;
+    case TokenOpenEntity: return ParseTokenEntity(entity, index);
     case TokenNum:
     case TokenString:
-    case TokenOpenTuple: return ParseTokenProperty(entity, index, line);
-    default: PARSE_ERR("syntax error 2", *line); return false;
+    case TokenOpenTuple: return ParseTokenProperty(entity, index);
+    case TokenWord:
+      // most often an unquoted string: name robot1
+      Report(true, i, "'%s' needs a value or '( ... )', but is followed by %s (strings need quotes: \"%s\")",
+             name, Describe(i).c_str(), token.value.c_str());
+      return false;
+    default:
+      Report(true, i, "'%s' needs a value or '( ... )', but is followed by %s", name,
+             Describe(i).c_str());
+      return false;
     }
   }
-
+  Report(true, *index, "'%s' at the end of the file has no value", name);
   return false;
 }
 
-///////////////////////////////////////////////////////////////////////////
 // Parse a entity from the token list.
-bool Worldfile::ParseTokenEntity(int entity, int *index, int *line)
+bool Worldfile::ParseTokenEntity(int entity, int *index)
 {
-  int name;
-
-  name = *index;
+  const int name = *index;
   CMacro *macro = LookupMacro(GetTokenValue(name));
+  int open = -1; // the '(' after the name, for "never closed"
 
   // If the entity name is a macro...
   if (macro) {
@@ -1127,122 +770,151 @@ bool Worldfile::ParseTokenEntity(int entity, int *index, int *line)
     // macros, would expand forever.
     for (const CMacro *m : macro_expansion)
       if (m == macro) {
-        PRINT_ERR3("%s:%d : macro '%s' is defined in terms of itself", this->filename.c_str(),
-                   macro->line, macro->macroname.c_str());
+        Report(true, macro->starttoken, "macro '%s' is defined in terms of itself",
+               macro->macroname.c_str());
         return false;
       }
 
-    int nentity = this->entities.size();
+    const int nentity = this->entities.size();
     int mindex = macro->starttoken;
-    int mline = macro->line;
     macro_expansion.push_back(macro);
-    const bool expanded = ParseTokenEntity(entity, &mindex, &mline);
+    expansion_sites.push_back(name);
+    const bool expanded = ParseTokenEntity(entity, &mindex);
     macro_expansion.pop_back();
+    expansion_sites.pop_back();
     if (!expanded)
       return false;
     entity = nentity;
 
     for (int i = *index + 1; i < (int)this->tokens.size(); i++) {
-      CToken *token = &this->tokens[i];
+      const CToken &token = tokens[i];
 
-      switch (token->type) {
-      case TokenOpenEntity: break;
+      switch (token.type) {
+      case TokenOpenEntity:
+        if (open < 0)
+          open = i;
+        break;
       case TokenWord:
-        if (!ParseTokenWord(entity, &i, line))
+        if (!ParseTokenWord(entity, &i))
           return false;
         break;
       case TokenCloseEntity: *index = i; return true;
       case TokenComment: break;
       case TokenSpace: break;
-      case TokenEOL: (*line)++; break;
-      default: PARSE_ERR("syntax error 3", *line); return false;
+      case TokenEOL: break;
+      default:
+        Report(true, i, "expected a property or model name inside '%s ( ... )', found %s",
+               GetTokenValue(name), Describe(i).c_str());
+        return false;
       }
     }
-    PARSE_ERR("missing ')'", *line);
   }
 
   // If the entity name is not a macro...
   else {
     for (int i = *index + 1; i < (int)this->tokens.size(); i++) {
-      CToken *token = &this->tokens[i];
+      const CToken &token = tokens[i];
 
-      switch (token->type) {
-      case TokenOpenEntity: entity = AddEntity(entity, GetTokenValue(name)); break;
+      switch (token.type) {
+      case TokenOpenEntity:
+        if (open < 0)
+          open = i;
+        entity = AddEntity(entity, GetTokenValue(name));
+        break;
       case TokenWord:
-        if (!ParseTokenWord(entity, &i, line))
+        if (!ParseTokenWord(entity, &i))
           return false;
         break;
       case TokenCloseEntity: *index = i; return true;
       case TokenComment: break;
       case TokenSpace: break;
-      case TokenEOL: (*line)++; break;
-      default: PARSE_ERR("syntax error 3", *line); return false;
+      case TokenEOL: break;
+      default:
+        Report(true, i, "expected a property or model name inside '%s ( ... )', found %s",
+               GetTokenValue(name), Describe(i).c_str());
+        return false;
       }
     }
-    PARSE_ERR("missing ')'", *line);
   }
+  Report(true, open >= 0 ? open : name, "'(' after '%s' is never closed: missing ')'",
+         GetTokenValue(name));
   return false;
 }
 
-///////////////////////////////////////////////////////////////////////////
 // Parse an property from the token list.
-bool Worldfile::ParseTokenProperty(int entity, int *index, int *line)
+bool Worldfile::ParseTokenProperty(int entity, int *index)
 {
   CProperty *property(NULL);
-  int name(*index);
+  const int name(*index);
 
   for (int i = *index + 1; i < (int)this->tokens.size(); i++) {
-    CToken *token = &this->tokens[i];
+    const CToken &token = tokens[i];
 
-    switch (token->type) {
+    switch (token.type) {
     case TokenNum:
-      property = AddProperty(entity, GetTokenValue(name), *line);
-      AddPropertyValue(property, 0, i);
-      *index = i;
-      return true;
     case TokenString:
-      property = AddProperty(entity, GetTokenValue(name), *line);
+      property = AddProperty(entity, name);
       AddPropertyValue(property, 0, i);
       *index = i;
       return true;
     case TokenOpenTuple:
-      property = AddProperty(entity, GetTokenValue(name), *line);
-      if (!ParseTokenTuple(property, &i, line))
+      property = AddProperty(entity, name);
+      if (!ParseTokenTuple(property, &i))
         return false;
       *index = i;
       return true;
     case TokenSpace: break;
-    default: PARSE_ERR("syntax error 4", *line); return false;
+    case TokenEOL:
+    case TokenComment:
+      Report(true, name, "the value of '%s' must be on the same line as its name",
+             GetTokenValue(name));
+      return false;
+    default:
+      Report(true, i, "unexpected %s after '%s'", Describe(i).c_str(), GetTokenValue(name));
+      return false;
     }
   }
   return true;
 }
 
-///////////////////////////////////////////////////////////////////////////
-// Parse a tuple.
-bool Worldfile::ParseTokenTuple(CProperty *property, int *index, int *line)
+// Parse a tuple: [ value value ... ]
+bool Worldfile::ParseTokenTuple(CProperty *property, int *index)
 {
+  const int open = *index;
   for (unsigned int i = *index + 1, count = 0; i < this->tokens.size(); i++) {
-    CToken *token = &this->tokens[i];
+    const CToken &token = tokens[i];
 
-    switch (token->type) {
+    switch (token.type) {
     case TokenNum:
-      AddPropertyValue(property, count++, i);
-      *index = i;
-      break;
     case TokenString:
       AddPropertyValue(property, count++, i);
       *index = i;
       break;
     case TokenCloseTuple: *index = i; return true;
     case TokenSpace: break;
-    default: PARSE_ERR("syntax error 5", *line); return false;
+    case TokenWord:
+      Report(true, i, "unexpected %s in the values of '%s' (strings need quotes: \"%s\")",
+             Describe(i).c_str(), property->name.c_str(), token.value.c_str());
+      return false;
+    case TokenEOL:
+    case TokenComment:
+      Report(true, open, "'[' of '%s' is not closed on its line: missing ']'",
+             property->name.c_str());
+      return false;
+    default:
+      Report(true, i, "unexpected %s in the values of '%s'", Describe(i).c_str(),
+             property->name.c_str());
+      return false;
     }
   }
+  // At the end of the file. This has always been accepted, so only warn.
+  Report(false, open, "'[' of '%s' is not closed: missing ']' at the end of the file",
+         property->name.c_str());
+  *index = this->tokens.size() - 1;
   return true;
 }
 
-///////////////////////////////////////////////////////////////////////////
+///////
 // Clear the macro list
 void Worldfile::ClearMacros()
 {
@@ -1251,19 +923,20 @@ void Worldfile::ClearMacros()
 
 ///////////////////////////////////////////////////////////////////////////
 // Add a macro
-void Worldfile::AddMacro(const char *macroname, const char *entityname, int line, int starttoken,
-                         int endtoken)
+void Worldfile::AddMacro(int nametoken, int starttoken, int endtoken)
 {
+  const char *macroname = GetTokenValue(nametoken);
   // The first definition of a name wins (as it always has); say so, since
   // a later definition being silently ignored is easy to miss.
   auto it = macros.find(macroname);
   if (it != macros.end()) {
-    PRINT_WARN4("%s:%d : macro '%s' is already defined at line %d; this definition is ignored",
-                this->filename.c_str(), line, macroname, it->second.line);
+    Report(false, nametoken, "macro '%s' is already defined at %s; this definition is ignored",
+           macroname, Where(it->second.nametoken).c_str());
     return;
   }
   macros.insert(std::pair<std::string, CMacro>(
-      macroname, CMacro(macroname, entityname, line, starttoken, endtoken)));
+      macroname, CMacro(macroname, GetTokenValue(starttoken), tokens[nametoken].line, nametoken,
+                        starttoken, endtoken)));
 }
 
 ///////////////////////////////////////////////////////////////////////////
@@ -1394,8 +1067,10 @@ void Worldfile::ClearProperties()
 
 ///////////////////////////////////////////////////////////////////////////
 // Add an property
-CProperty *Worldfile::AddProperty(int entity, const char *name, int line)
+CProperty *Worldfile::AddProperty(int entity, int nametoken)
 {
+  const char *name = GetTokenValue(nametoken);
+  const int line = tokens[nametoken].line;
   char key[128];
   snprintf(key, 127, "%d%s", entity, name);
 
@@ -1407,11 +1082,12 @@ CProperty *Worldfile::AddProperty(int entity, const char *name, int line)
     CProperty *property = it->second;
     property->values.clear();
     property->line = line;
+    property->token = nametoken;
     property->used = false;
     return property;
   }
 
-  CProperty *property = new CProperty(entity, name, line);
+  CProperty *property = new CProperty(entity, name, line, nametoken);
   properties[key] = property;
   property_order.push_back(property);
   return property;
@@ -1473,8 +1149,7 @@ const char *Worldfile::GetPropertyValue(CProperty *property, int index)
   // A property can have fewer values than asked for, e.g. "pose [ ]";
   // indexing past them was undefined behaviour (usually a crash).
   if (index < 0 || index >= (int)property->values.size()) {
-    PRINT_ERR4("%s:%d : property '%s' has no value %d", this->filename.c_str(), property->line,
-               property->name.c_str(), index);
+    Report(true, property->token, "property '%s' has no value %d", property->name.c_str(), index);
     read_errors++;
     return NULL;
   }
@@ -1532,8 +1207,8 @@ bool Worldfile::ParseNumber(CProperty *property, int index, bool integer, double
   const double number = integer ? (double)strtol(text, &end, 10) : strtod(text, &end);
 
   if (end == text) { // no number at all: atoi/atof used to read this as 0
-    PRINT_ERR4("%s:%d : property '%s' should be a number, but is \"%s\"",
-               this->filename.c_str(), property->line, property->name.c_str(), text);
+    Report(true, property->values[index], "property '%s' should be a number, but is \"%s\"",
+           property->name.c_str(), text);
     read_errors++;
     return false;
   }
@@ -1541,8 +1216,8 @@ bool Worldfile::ParseNumber(CProperty *property, int index, bool integer, double
   while (isspace((unsigned char)*end))
     ++end;
   if (*end)
-    PRINT_WARN5("%s:%d : property '%s' is \"%s\"; using %g and ignoring the rest",
-                this->filename.c_str(), property->line, property->name.c_str(), text, number);
+    Report(false, property->values[index], "property '%s' is \"%s\"; using %g and ignoring the rest",
+           property->name.c_str(), text, number);
 
   out = number;
   return true;
@@ -1664,9 +1339,8 @@ int Worldfile::ReadTuple(const int entity, const char *name, const unsigned int 
   // Errors are reported and counted, and the outputs left unchanged; this
   // used to exit(-1), killing whatever program was using libstage.
   if (property->values.size() < first + count) {
-    PRINT_ERR5("%s:%d : property '%s' needs at least %u values, but has %u",
-               this->filename.c_str(), property->line, name, first + count,
-               (unsigned int)property->values.size());
+    Report(true, property->token, "property '%s' needs at least %u values, but has %u", name,
+           first + count, (unsigned int)property->values.size());
     read_errors++;
     return 0;
   }
