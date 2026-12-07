@@ -98,6 +98,12 @@ void Init(int *argc, char **argv[]);
     Used by GetGlobalPose to decide whether to write the cache (main only). */
 extern thread_local int stage_thread_id;
 
+/** Seed for Stage's own PRNGs, such as ranger noise. Stg::Init() sets it
+    from the clock; the stage program's main() overrides it with --seed.
+    Library users wanting reproducible runs should set it after Init() and
+    before the simulation starts. */
+extern uint32_t rng_seed;
+
 /** returns true iff Stg::Init() has been called. */
 bool InitDone();
 

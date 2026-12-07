@@ -14,6 +14,8 @@ const char *Stg::Version()
   return VERSION;
 }
 
+uint32_t Stg::rng_seed = 0;
+
 void Stg::Init(int *argc, char **argv[])
 {
   PRINT_DEBUG("Stg::Init()");
@@ -23,8 +25,9 @@ void Stg::Init(int *argc, char **argv[])
   for (int i = 0; i < *argc; i++)
     World::args.push_back((*argv)[i]);
 
-  // seed the RNG
-  srand48(time(NULL));
+  // seed the RNGs (main() reseeds them all from --seed if given)
+  rng_seed = static_cast<uint32_t>(time(NULL));
+  srand48(rng_seed);
 
   if (!setlocale(LC_ALL, "POSIX"))
     PRINT_WARN("Failed to setlocale(); config file may not be parse correctly\n");

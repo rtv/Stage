@@ -174,13 +174,17 @@ static bool ranger_match(Model *hit, const Model *finder, const void *dummy)
 // Per-thread PRNG for ranger noise. ModelRanger ran on the main thread
 // until thread_safe became true; now Sensor::Update runs on worker
 // threads. The old code used rand() and a function-static Box-Muller
-// spare — both unsafe under concurrent calls. Each worker thread gets
-// its own RNG seeded from the thread index so streams are decorrelated
-// but reproducible across runs.
+// spare — both unsafe under concurrent calls. Each thread gets its own
+// RNG seeded from Stg::rng_seed (--seed, or the clock) and the thread
+// index, so streams are decorrelated across threads, reproducible for a
+// given seed, and different between unseeded runs. Seeded on first use,
+// which happens after main() has set rng_seed.
 static std::mt19937 &ranger_rng()
 {
-  static thread_local std::mt19937 rng(
-      static_cast<uint32_t>(0xC0FFEEu ^ (Stg::stage_thread_id * 0x9E3779B9u)));
+  static thread_local std::mt19937 rng = [] {
+    std::seed_seq seq{Stg::rng_seed, static_cast<uint32_t>(Stg::stage_thread_id), 0xC0FFEEu};
+    return std::mt19937(seq);
+  }();
   return rng;
 }
 

@@ -125,6 +125,7 @@ int main(int argc, char *argv[])
   srand48(seed);
   srand((unsigned)seed);
   srandom((unsigned)seed);
+  Stg::rng_seed = static_cast<uint32_t>(seed);
 
   puts(""); // end the first start-up line
 
