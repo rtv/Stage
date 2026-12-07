@@ -1228,6 +1228,14 @@ void Worldfile::ClearMacros()
 void Worldfile::AddMacro(const char *macroname, const char *entityname, int line, int starttoken,
                          int endtoken)
 {
+  // The first definition of a name wins (as it always has); say so, since
+  // a later definition being silently ignored is easy to miss.
+  auto it = macros.find(macroname);
+  if (it != macros.end()) {
+    PRINT_WARN4("%s:%d : macro '%s' is already defined at line %d; this definition is ignored",
+                this->filename.c_str(), line, macroname, it->second.line);
+    return;
+  }
   macros.insert(std::pair<std::string, CMacro>(
       macroname, CMacro(macroname, entityname, line, starttoken, endtoken)));
 }

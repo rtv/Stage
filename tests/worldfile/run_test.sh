@@ -11,6 +11,8 @@
 #   * A file with a deliberate error has a line
 #       ## stage error : worldfile.cc : <message>
 #     stage must exit non-zero and its output must contain <message>.
+#   * Either kind may also list warnings that must be printed:
+#       ## stage warning : <message>
 
 stage=$1
 world=$2
@@ -24,6 +26,9 @@ block() { sed -n '/^## begin entities$/,/^## end properties$/p' "$1"; }
 cd "$dir" || exit 1
 "$stage" -g "$name" > "$tmp.out" 2>&1
 status=$?
+# Messages, without the "##" dump lines: the token dump echoes the test
+# file's own comments, which would otherwise match the expectations.
+grep -v '^##' "$tmp.out" > "$tmp.messages"
 
 if grep -q '^## begin entities$' "$name"; then
   if [ $status -ne 0 ]; then
@@ -42,8 +47,15 @@ else
   if [ $status -eq 0 ]; then
     echo "FAIL $name: expected an error exit, got 0"; cat "$tmp.out"; exit 1
   fi
-  if ! grep -qF "$expected" "$tmp.out"; then
+  if ! grep -qF "$expected" "$tmp.messages"; then
     echo "FAIL $name: expected error message not found: $expected"; cat "$tmp.out"; exit 1
   fi
 fi
+# every expected warning must appear in the output
+sed -n 's/^## stage warning : //p' "$name" > "$tmp.warnings"
+while IFS= read -r warning; do
+  if ! grep -qF "$warning" "$tmp.messages"; then
+    echo "FAIL $name: expected warning not found: $warning"; cat "$tmp.out"; exit 1
+  fi
+done < "$tmp.warnings"
 echo "PASS $name"

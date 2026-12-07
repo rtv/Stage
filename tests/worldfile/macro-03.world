@@ -1,0 +1,22 @@
+
+# Desc: Test world file that defines the same macro twice. The first
+#       definition is used and the second is ignored with a warning.
+
+test 1
+
+define robot position ( name "first" )
+define robot position ( name "second" )
+
+robot ( )
+
+## stage warning : macro-03.world:8 : macro 'robot' is already defined at line 7; this definition is ignored
+
+## begin entities
+## [0][-1][]
+## [1][0][position]
+## end entities
+
+## begin properties
+## [0][][test][1]
+## [1][position][name][first]
+## end properties
