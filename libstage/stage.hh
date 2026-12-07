@@ -926,6 +926,11 @@ quickly finding nearby fidcucials */
   //--- thread sync ----
   pthread_mutex_t sync_mutex; ///< protect the worker thread management stuff
   unsigned int threads_working; ///< the number of worker threads not yet finished
+  /** Incremented (under sync_mutex) each time the main thread starts the
+      workers on a tick. A worker runs once per new value, so it neither
+      misses a start signal sent before it was waiting nor runs on a
+      spurious wakeup. */
+  uint64_t work_generation = 0;
   pthread_cond_t threads_start_cond; ///< signalled to unblock worker threads
   pthread_cond_t threads_done_cond; ///< signalled by last worker thread to unblock main thread
   int total_subs; ///< the total number of subscriptions to all models

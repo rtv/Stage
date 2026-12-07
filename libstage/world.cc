@@ -239,32 +239,29 @@ void *World::update_thread_entry(std::pair<World *, int> *thread_info)
   // Tag this worker so GetGlobalPose's cache-write path knows to skip it.
   Stg::stage_thread_id = thread_instance;
 
-  // printf( "thread ID %d waiting for mutex\n", thread_instance );
+  // Workers are created before the first tick, so generation 0 means "no
+  // work yet". Waiting for a new generation (rather than just for the
+  // condition variable) means a start signal sent before this thread got
+  // to wait isn't lost, and a spurious wakeup doesn't run the queue while
+  // the main thread is busy.
+  uint64_t done_generation(0);
 
   pthread_mutex_lock(&world->sync_mutex);
 
   while (1) {
-    // printf( "thread ID %d waiting for start\n", thread_instance );
-    // wait until the main thread signals us
-    // puts( "worker waiting for start signal" );
-
-    pthread_cond_wait(&world->threads_start_cond, &world->sync_mutex);
+    while (world->work_generation == done_generation)
+      pthread_cond_wait(&world->threads_start_cond, &world->sync_mutex);
+    done_generation = world->work_generation;
     pthread_mutex_unlock(&world->sync_mutex);
 
-    // printf( "worker %u thread awakes for task %u\n", thread_instance, task );
     world->ConsumeQueue(thread_instance);
-    // printf( "thread %d done\n", thread_instance );
 
-    // done working, so increment the counter. If this was the last
-    // thread to finish working, signal the main thread, which is
-    // blocked waiting for this to happen
-
+    // done working, so decrement the counter. If this was the last thread
+    // to finish, signal the main thread, which is waiting for this.
     pthread_mutex_lock(&world->sync_mutex);
-    if (--world->threads_working == 0) {
-      // puts( "last worker signalling main thread" );
+    if (--world->threads_working == 0)
       pthread_cond_signal(&world->threads_done_cond);
-    }
-    // keep lock going round the loop
+    // keep the lock going round the loop
   }
 
   return NULL;
@@ -721,8 +718,8 @@ bool World::Update()
   // handle all the remaining queues asynchronously in worker threads
   pthread_mutex_lock(&sync_mutex);
   threads_working = worker_threads;
+  ++work_generation; // a new tick's work: each worker runs once for it
   // unblock the workers - they are waiting on this condition var
-  // puts( "main thread signalling workers" );
   pthread_cond_broadcast(&threads_start_cond);
   pthread_mutex_unlock(&sync_mutex);
 
