@@ -1186,8 +1186,13 @@ int Model::SetParent(Model *newparent)
 
   if (newparent)
     newparent->AddChild(this);
-  else
+  else {
+    // back to being a top-level model, as the constructor makes one: a
+    // child of the world (which deletes, saves and reloads its children),
+    // and re-registered (WorldGui adds top-level models to the canvas)
+    world->AddChild(this);
     world->AddModel(this);
+  }
 
   CallCallbacks(CB_PARENT);
 

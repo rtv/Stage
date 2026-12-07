@@ -1,5 +1,6 @@
 // Unit tests for Stg::Model. usage: model_unit <test name>  (one CTest each)
 #include "stage.hh"
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <map>
@@ -133,6 +134,31 @@ static void test_callback_add_remove_while_calling()
   CHECK(calls.size() == 2); // a and remove_b; once was cancelled
 }
 
+static bool contains(std::vector<Stg::Model *> &v, Stg::Model *m)
+{
+  return std::find(v.begin(), v.end(), m) != v.end();
+}
+
+// A model released by its parent (e.g. dropped by a gripper) becomes a
+// top-level model again: it must be back in the world's children, which
+// the world deletes, saves and reloads. SetParent(NULL) only re-registered
+// it with World::AddModel, so it was lost from world->children.
+static void test_set_parent_null()
+{
+  Stg::World *world = test_world();
+  Stg::Model *holder = new Stg::Model(world, NULL, "model", "holder");
+  Stg::Model *puck = new Stg::Model(world, NULL, "model", "puck");
+  CHECK(contains(world->GetChildren(), puck));
+
+  puck->SetParent(holder); // picked up
+  CHECK(!contains(world->GetChildren(), puck));
+  CHECK(contains(holder->GetChildren(), puck));
+
+  puck->SetParent(NULL); // dropped
+  CHECK(contains(world->GetChildren(), puck));
+  CHECK(!contains(holder->GetChildren(), puck));
+}
+
 int main(int argc, char **argv)
 {
   const std::map<std::string, void (*)()> tests = {
@@ -140,6 +166,7 @@ int main(int argc, char **argv)
     { "callback_order", test_callback_order },
     { "remove_callback_with_arg", test_remove_callback_with_arg },
     { "callback_add_remove_while_calling", test_callback_add_remove_while_calling },
+    { "set_parent_null", test_set_parent_null },
   };
   if (argc != 2 || !tests.count(argv[1])) {
     fprintf(stderr, "usage: %s <test>\n", argv[0]);
