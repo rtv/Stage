@@ -1,0 +1,17 @@
+
+# Desc: Test world file whose last line is an include with no trailing
+#       newline. This used to loop forever looking for the end of the line.
+#       The expected results come first because the file must end with the
+#       include.
+
+## begin entities
+## [0][-1][]
+## end entities
+
+## begin properties
+## [0][][test][1]
+## end properties
+
+test 1
+
+include "usc-devices.inc"

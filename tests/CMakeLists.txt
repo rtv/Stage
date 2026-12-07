@@ -5,6 +5,8 @@ FOREACH( world ${worldfile_tests} )
   ADD_TEST( NAME worldfile/${name}
             COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/worldfile/run_test.sh
                     $<TARGET_FILE:stagebinary> ${world} )
+  # a hang is a failure, not a stuck test run
+  SET_TESTS_PROPERTIES( worldfile/${name} PROPERTIES TIMEOUT 30 )
 ENDFOREACH( world )
 
 # Parser fuzzer: "make worldfile_fuzz" (see the comment at the top of the file).

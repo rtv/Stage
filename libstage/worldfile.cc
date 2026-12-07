@@ -598,7 +598,8 @@ bool Worldfile::LoadTokenInclude(FILE *file, int *line, int include)
 
   // consume the rest of the include line XX a bit of a hack - assumes
   // that an include is the last thing on a line
-  while (ch != '\n')
+  // (stop at EOF too: an include on the last line may have no newline)
+  while (ch != '\n' && ch != EOF)
     ch = fgetc(file);
 
   delete[] fullpath;
@@ -710,7 +711,8 @@ bool Worldfile::LoadTokenInclude(std::istream &content, int *line, int include)
 
   // consume the rest of the include line XX a bit of a hack - assumes
   // that an include is the last thing on a line
-  while (ch != '\n')
+  // (stop at EOF too: an include on the last line may have no newline)
+  while (ch != '\n' && ch != EOF)
     ch = content.get();
 
   delete[] fullpath;
