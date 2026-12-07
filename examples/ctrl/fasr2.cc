@@ -858,7 +858,8 @@ extern "C" int Init(ModelPosition *mod, CtrlArgs *args)
 {
   // some init for only the first controller
   if (Robot::tasks.size() == 0) {
-    srandom(time(NULL));
+    // random() is seeded by Stage (from --seed, or the clock), so don't
+    // reseed it here: that would make --seed runs irreproducible.
 
     // tokenize the worldfile ctrl argument string into words
     std::vector<std::string> words;

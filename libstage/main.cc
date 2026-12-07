@@ -118,13 +118,13 @@ int main(int argc, char *argv[])
     }
   }
 
-  // Apply seed override BEFORE any World is constructed: model integration
-  // error and other init-time randomness pulls from these PRNGs.
-  if (override_seed >= 0) {
-    srand48(override_seed);
-    srand((unsigned)override_seed);
-    srandom((unsigned)override_seed);
-  }
+  // Seed every libc PRNG BEFORE any World is constructed: model integration
+  // error, controllers and other init-time randomness pull from these.
+  // Controllers must not reseed them, or --seed stops being reproducible.
+  const long seed(override_seed >= 0 ? override_seed : (long)time(NULL));
+  srand48(seed);
+  srand((unsigned)seed);
+  srandom((unsigned)seed);
 
   puts(""); // end the first start-up line
 

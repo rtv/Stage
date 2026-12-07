@@ -262,8 +262,9 @@ void ModelFiducial::Update(void)
   const std::set<Model *, World::lty>::iterator ymax =
       world->models_with_fiducials_byy.upper_bound(&edge);
 
-  // put these models into sets keyed on model pointer, rather than position
-  std::set<Model *> horiz, vert;
+  // put these models into sets keyed on model id, rather than position
+  // (id, not pointer, so the order of `nearby` is reproducible)
+  std::set<Model *, ModelIdLess> horiz, vert;
 
   for (; xmin != xmax; ++xmin)
     horiz.insert(*xmin);
@@ -274,7 +275,7 @@ void ModelFiducial::Update(void)
   // the intersection of the sets is all the fiducials close by
   std::vector<Model *> nearby;
   std::set_intersection(horiz.begin(), horiz.end(), vert.begin(), vert.end(),
-                        std::inserter(nearby, nearby.end()));
+                        std::inserter(nearby, nearby.end()), ModelIdLess());
 
   //	printf( "cand sz %lu\n", nearby.size() );
 

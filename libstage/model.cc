@@ -642,7 +642,7 @@ bool Model::RandomPoseInFreeSpace(meters_t xmin, meters_t xmax,
   return i <= max_iter; // return true if a free pose was found within max iterations
 }
 
-void Model::AppendTouchingModels(std::set<Model *> &touchers)
+void Model::AppendTouchingModels(std::set<Model *, ModelIdLess> &touchers)
 {
   blockgroup.AppendTouchingModels(touchers);
 }
@@ -681,7 +681,7 @@ void Model::UpdateCharge()
     pps_charging.clear();
 
     // run through and update all appropriate touchers
-    std::set<Model *> touchers;
+    std::set<Model *, ModelIdLess> touchers;
     AppendTouchingModels(touchers);
 
     for (Model *toucher : touchers) {

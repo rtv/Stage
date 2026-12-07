@@ -32,7 +32,7 @@ void BlockGroup::Clear()
   blocks.clear();
 }
 
-void BlockGroup::AppendTouchingModels(std::set<Model *> &v)
+void BlockGroup::AppendTouchingModels(std::set<Model *, ModelIdLess> &v)
 {
   for (Block &blk : blocks)
     blk.AppendTouchingModels(v);

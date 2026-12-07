@@ -611,6 +611,15 @@ template <class T, class C> void EraseAll(T thing, C &cont)
   cont.erase(std::remove(cont.begin(), cont.end(), thing), cont.end());
 }
 
+/** Orders models by their sequential id. Ids are assigned in creation
+    order, so unlike pointer order (which follows heap addresses and
+    changes from run to run) this gives a reproducible ordering. Use it for
+    any container of models whose iteration order affects the simulation.
+    Defined inline after class Model. */
+struct ModelIdLess {
+  bool operator()(const Model *a, const Model *b) const;
+};
+
 /** Set-like container backed by a sorted std::vector. Preserves the
     uniqueness guarantee of std::set, but iteration walks contiguous
     memory instead of a red-black tree, which dominates the hot pattern
@@ -620,7 +629,7 @@ template <class T, class C> void EraseAll(T thing, C &cont)
     thousand the memmove is much cheaper than the heap allocation /
     tree-rotation that std::set incurs, and iteration is several times
     faster from cache locality. */
-template <class T> class SortedVectorSet {
+template <class T, class Compare = std::less<T> > class SortedVectorSet {
 public:
   using vec_t = std::vector<T>;
   using iterator = typename vec_t::iterator;
@@ -629,7 +638,7 @@ public:
   /** Insert x if not already present. Returns true if inserted. */
   bool insert(T x)
   {
-    auto it = std::lower_bound(v_.begin(), v_.end(), x);
+    auto it = std::lower_bound(v_.begin(), v_.end(), x, Compare());
     if (it != v_.end() && *it == x)
       return false;
     v_.insert(it, x);
@@ -638,7 +647,7 @@ public:
   /** Erase x if present. Returns true if found and erased. */
   bool erase(T x)
   {
-    auto it = std::lower_bound(v_.begin(), v_.end(), x);
+    auto it = std::lower_bound(v_.begin(), v_.end(), x, Compare());
     if (it == v_.end() || *it != x)
       return false;
     v_.erase(it);
@@ -646,7 +655,7 @@ public:
   }
   bool contains(T x) const
   {
-    auto it = std::lower_bound(v_.begin(), v_.end(), x);
+    auto it = std::lower_bound(v_.begin(), v_.end(), x, Compare());
     return it != v_.end() && *it == x;
   }
 
@@ -862,7 +871,7 @@ private:
   bool dirty; ///< iff true, a gui redraw would be required
 
   /** Pointers to all the models in this world. */
-  SortedVectorSet<Model *> models;
+  SortedVectorSet<Model *, ModelIdLess> models;
 
   /** pointers to the models that make up the world, indexed by name. */
   std::unordered_map<std::string, Model *> models_by_name;
@@ -1109,11 +1118,11 @@ called at the specified time.
   }
 
   /** Models that require energy calculations at each World::Update(). */
-  SortedVectorSet<Model *> active_energy;
+  SortedVectorSet<Model *, ModelIdLess> active_energy;
   void EnableEnergy(Model *m) { active_energy.insert(m); }
   void DisableEnergy(Model *m) { active_energy.erase(m); }
   /** Models that require their positions to be recalculated at each World::Update(). */
-  SortedVectorSet<ModelPosition *> active_velocity;
+  SortedVectorSet<ModelPosition *, ModelIdLess> active_velocity;
 
   /** The amount of simulated time to run for each call to Update() */
   usec_t sim_interval;
@@ -1278,7 +1287,7 @@ after constructing the block.*/
   /** Set the extent in Z of the block */
   void SetZ(double min, double max);
 
-  void AppendTouchingModels(std::set<Model *> &touchers);
+  void AppendTouchingModels(std::set<Model *, ModelIdLess> &touchers);
 
   /** Returns the first model that shares a bitmap cell with this model */
   Model *TestCollision();
@@ -1322,7 +1331,7 @@ private:
   void CalcSize();
   void Clear(); /** deletes all blocks from the group */
 
-  void AppendTouchingModels(std::set<Model *> &touchers);
+  void AppendTouchingModels(std::set<Model *, ModelIdLess> &touchers);
 
   /** Returns a pointer to the first model detected to be colliding
 with a block in this group, or NULL, if none are detected. */
@@ -2077,7 +2086,7 @@ protected:
   /** Register an Option for pickup by the GUI. */
   void RegisterOption(Option *opt);
 
-  void AppendTouchingModels(std::set<Model *> &touchers);
+  void AppendTouchingModels(std::set<Model *, ModelIdLess> &touchers);
 
   /** Check to see if the current pose will yield a collision with
 obstacles.  Returns a pointer to the first entity we are in
@@ -2464,6 +2473,11 @@ protected:
 
 // BLOBFINDER MODEL --------------------------------------------------------
 /// %ModelBlobfinder class
+inline bool ModelIdLess::operator()(const Model *a, const Model *b) const
+{
+  return a->GetId() < b->GetId();
+}
+
 class ModelBlobfinder : public Model {
 public:
   /** Sample data */

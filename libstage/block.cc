@@ -113,7 +113,7 @@ void Block::SetZ(double min, double max)
   group->BuildDisplayList();
 }
 
-void Block::AppendTouchingModels(std::set<Model *> &touchers)
+void Block::AppendTouchingModels(std::set<Model *, ModelIdLess> &touchers)
 {
   unsigned int layer = group->mod.world->updates % 2;
 
