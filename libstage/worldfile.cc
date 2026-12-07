@@ -1318,21 +1318,14 @@ int Worldfile::LookupEntity(const char *type)
   return -1;
 }
 
-void PrintProp(const char *key, CProperty *prop)
-{
-  if (prop)
-    printf("Print key %s prop ent %d name %s\n", key, prop->entity, prop->name.c_str());
-}
-
 ///////////////////////////////////////////////////////////////////////////
 // Dump the entity list for debugging
 void Worldfile::DumpEntities()
 {
+  // One line per entity: ## [index][parent index][type]
   printf("\n## begin entities\n");
-
-  for (auto &kv : properties)
-    PrintProp(kv.first.c_str(), kv.second);
-
+  for (size_t i = 0; i < entities.size(); i++)
+    printf("## [%d][%d][%s]\n", (int)i, entities[i].parent, entities[i].type.c_str());
   printf("## end entities\n");
 }
 
@@ -1343,6 +1336,7 @@ void Worldfile::ClearProperties()
   for (auto &kv : properties)
     delete kv.second;
   properties.clear();
+  property_order.clear();
 }
 
 ///////////////////////////////////////////////////////////////////////////
@@ -1352,10 +1346,21 @@ CProperty *Worldfile::AddProperty(int entity, const char *name, int line)
   char key[128];
   snprintf(key, 127, "%d%s", entity, name);
 
+  // A property defined again (e.g. a macro default overridden where the
+  // macro is used, or the same name given twice) replaces the earlier
+  // value. Reuse the existing object: replacing it leaked the old one.
+  auto it = properties.find(key);
+  if (it != properties.end()) {
+    CProperty *property = it->second;
+    property->values.clear();
+    property->line = line;
+    property->used = false;
+    return property;
+  }
+
   CProperty *property = new CProperty(entity, name, line);
-
   properties[key] = property;
-
+  property_order.push_back(property);
   return property;
 }
 
@@ -1432,19 +1437,18 @@ const char *Worldfile::GetPropertyValue(CProperty *property, int index)
 // Dump the property list for debugging
 void Worldfile::DumpProperties()
 {
+  // One line per property, in order of first definition:
+  // ## [entity index][entity type][name][value]...
+  // Values are read with GetTokenValue, not GetPropertyValue, so dumping
+  // does not mark properties as used.
   printf("\n## begin properties\n");
-  //   for (int i = 0; i < this->property_count; i++)
-  //   {
-  //     CProperty *property = this->properties + i;
-  //     CEntity *entity = this->entities + property->entity;
-
-  //     printf("## [%d]", property->entity);
-  //     printf("[%s]", entity->type);
-  //     printf("[%s]", property->name);
-  //     for (int j = 0; j < property->value_count; j++)
-  //       printf("[%s]", GetTokenValue(property->values[j]));
-  //     printf("\n");
-  //   }
+  for (CProperty *property : property_order) {
+    printf("## [%d][%s][%s]", property->entity, GetEntityType(property->entity),
+           property->name.c_str());
+    for (int token : property->values)
+      printf("[%s]", GetTokenValue(token));
+    printf("\n");
+  }
   printf("## end properties\n");
 }
 

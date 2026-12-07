@@ -48,5 +48,5 @@ robot_usc (name "robot2" port 6666 pose [2.640 2.140 0.000])
 ## [11][laser][pose][0.05][0][0]
 ## [7][position][name][robot2]
 ## [7][position][port][6666]
-## [7][position][pose][1][3][0]
+## [7][position][pose][2.640][2.140][0.000]
 ## end properties

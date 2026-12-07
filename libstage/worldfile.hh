@@ -440,6 +440,10 @@ private:
 private:
   std::map<std::string, CProperty *> properties;
 
+  // The same properties in the order they were first defined (for dumps)
+private:
+  std::vector<CProperty *> property_order;
+
   // Name of the file we loaded
 public:
   std::string filename;

@@ -1,0 +1,8 @@
+# World file parser tests: run with "make test" or "ctest".
+FILE( GLOB worldfile_tests "${CMAKE_CURRENT_SOURCE_DIR}/worldfile/*.world" )
+FOREACH( world ${worldfile_tests} )
+  GET_FILENAME_COMPONENT( name ${world} NAME_WE )
+  ADD_TEST( NAME worldfile/${name}
+            COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/worldfile/run_test.sh
+                    $<TARGET_FILE:stagebinary> ${world} )
+ENDFOREACH( world )

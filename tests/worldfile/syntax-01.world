@@ -47,7 +47,7 @@ position
 
 ## begin properties
 ## [0][][test][1]
-## [1][environment][file][cave.pnm]
+## [1][environment][file][cave.pnm.gz]
 ## [1][environment][scale][0.03]
 ## [1][environment][resolution][0.03]
 ## [2][position][name][robot1]
