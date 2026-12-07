@@ -155,6 +155,8 @@ bool Worldfile::Load(const std::string &filename)
 
 bool Worldfile::LoadCommon()
 {
+  read_errors = 0;
+
   // Parse the tokens to identify entities
   if (!ParseTokens()) {
     // DumpTokens();
@@ -1598,17 +1600,21 @@ int Worldfile::ReadTuple(const int entity, const char *name, const unsigned int 
   if (property == NULL)
     return 0;
 
+  // Errors are reported and counted, and the outputs left unchanged; this
+  // used to exit(-1), killing whatever program was using libstage.
   if (property->values.size() < first + count) {
-    PRINT_ERR4("Worldfile: reading tuple \"%s\" index %u to %u - tuple has "
-               "length %u\n",
-               name, first, first + count - 1, (unsigned int)property->values.size());
-    exit(-1);
+    PRINT_ERR5("%s:%d : property '%s' needs at least %u values, but has %u",
+               this->filename.c_str(), property->line, name, first + count,
+               (unsigned int)property->values.size());
+    read_errors++;
+    return 0;
   }
 
-  if (strlen(format) != count) {
-    PRINT_ERR2("format string length %u does not match argument count %u",
+  if (strlen(format) != count) { // a bug in the caller, not the world file
+    PRINT_ERR3("ReadTuple(\"%s\"): format string length %u does not match count %u", name,
                (unsigned int)strlen(format), count);
-    exit(-1);
+    read_errors++;
+    return 0;
   }
 
   va_list args;

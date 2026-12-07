@@ -94,6 +94,16 @@ private:
   bool test_file = false;
 
 public:
+  /** Number of errors found while reading property values (e.g. a tuple
+      with too few values) since the last Load(). The Read functions report
+      each one and return a default rather than exiting; World::Load checks
+      this count and fails the load if it is non-zero. */
+  int ReadErrorCount() const { return read_errors; }
+
+private:
+  int read_errors = 0;
+
+public:
   bool Load(std::istream &world_content, const std::string &filename = std::string());
 
   // Save world into named file

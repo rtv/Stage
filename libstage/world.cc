@@ -383,7 +383,7 @@ bool World::Load(std::istream &world_content, const std::string &worldfile_path)
     this->SetToken(tmp);
 
   LoadWorldPostHook();
-  return true;
+  return CheckReadErrors();
 }
 
 bool World::Load(const std::string &worldfile_path)
@@ -406,6 +406,17 @@ bool World::Load(const std::string &worldfile_path)
   // nothing gets added if the string is empty
   this->SetToken(wf->ReadString(0, "name", worldfile_path));
   LoadWorldPostHook();
+  return CheckReadErrors();
+}
+
+bool World::CheckReadErrors() const
+{
+  // Errors in property values were reported as they were read; refuse to
+  // run a world that was only partly understood.
+  if (wf && wf->ReadErrorCount() > 0) {
+    PRINT_ERR2("%d error(s) in world file %s", wf->ReadErrorCount(), wf->filename.c_str());
+    return false;
+  }
   return true;
 }
 

@@ -1183,6 +1183,13 @@ World::GetWorldFile().
       is a parser test file ("test 1"): it was parsed and dumped, not run. */
   bool IsTestFile() const;
 
+protected:
+  /** After loading: false (and a message) if the world file had errors in
+      its property values, which were reported as they were read. */
+  bool CheckReadErrors() const;
+
+public:
+
   /** Read the world content from the given stream, create a Worldfile
 object and configure the world from the contents, creating models as
 necessary. The created object persists, and can be retrieved later with

@@ -276,7 +276,7 @@ bool WorldGui::Load(std::istream &world_content, const std::string &worldfile_pa
   }
 
   LoadWorldGuiPostHook(load_start_time);
-  return true;
+  return CheckReadErrors(); // the GUI settings may have had errors too
 }
 
 bool WorldGui::Load(const std::string &worldfile_path)
@@ -294,7 +294,7 @@ bool WorldGui::Load(const std::string &worldfile_path)
     return false;
   }
   LoadWorldGuiPostHook(load_start_time);
-  return true;
+  return CheckReadErrors(); // the GUI settings may have had errors too
 }
 
 void WorldGui::LoadWorldGuiPostHook(usec_t load_start_time)

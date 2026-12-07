@@ -65,11 +65,30 @@ static void test_property_lookup_per_file()
   CHECK(d.ReadInt(0, "depth", -1) == -1); // not defined in d
 }
 
+// A tuple with too few values is an error in the world file: report it and
+// leave the outputs alone, but don't exit() the host program.
+static void test_tuple_too_short()
+{
+  Worldfile wf;
+  CHECK(load(wf, "pose [ 1 2 ]\n"));
+  double x = -1, y = -1, z = -1, a = -1;
+  CHECK(wf.ReadTuple(0, "pose", 0, 4, "llla", &x, &y, &z, &a) == 0); // used to exit(-1)
+  CHECK(x == -1 && y == -1 && z == -1 && a == -1);
+  CHECK(wf.ReadErrorCount() == 1);
+
+  // a long enough tuple still reads fine, and is not an error
+  double p = 0, q = 0;
+  CHECK(wf.ReadTuple(0, "pose", 0, 2, "ff", &p, &q) == 2);
+  CHECK(p == 1 && q == 2);
+  CHECK(wf.ReadErrorCount() == 1);
+}
+
 int main(int argc, char **argv)
 {
   const std::map<std::string, void (*)()> tests = {
     { "stagepath_unchanged", test_stagepath_unchanged },
     { "property_lookup_per_file", test_property_lookup_per_file },
+    { "tuple_too_short", test_tuple_too_short },
   };
   if (argc != 2 || !tests.count(argv[1])) {
     fprintf(stderr, "usage: %s <test>; tests:", argv[0]);
