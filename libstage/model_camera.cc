@@ -96,11 +96,10 @@ PRINT_DEBUG2("Constructing ModelCamera %u (%s)\n", id, type.c_str());
 
   WorldGui *world_gui = dynamic_cast<WorldGui *>(world);
 
-  if (world_gui == NULL) {
-    printf("Unable to use Camera Model - it must be run with a GUI world\n");
-    assert(0);
-  }
-  _canvas = world_gui->GetCanvas();
+  // Without a GUI there is no OpenGL canvas to render into. Load() reports
+  // that as an error, which fails the world's load (this used to assert,
+  // and with asserts compiled out it dereferenced NULL).
+  _canvas = world_gui ? world_gui->GetCanvas() : NULL;
 
   _camera.setPitch(90.0);
 
@@ -128,6 +127,11 @@ void ModelCamera::Load(void)
 {
   Model::Load();
 
+  if (_canvas == NULL) {
+    wf->ReportError(wf_entity, "camera models need the GUI: run without -g, or remove the camera");
+    return;
+  }
+
   double horizFov = DEFAULT_HFOV;
   double vertFov = DEFAULT_VFOV;
   wf->ReadTuple(wf_entity, "fov", 0, 2, "ff", &horizFov, &vertFov);
@@ -146,12 +150,17 @@ void ModelCamera::Load(void)
 
 void ModelCamera::Update(void)
 {
+  if (_canvas == NULL) // no GUI; Load() reported it
+    return;
   GetFrame();
   Model::Update();
 }
 
 bool ModelCamera::GetFrame(void)
 {
+  if (_canvas == NULL) // no GUI to render with
+    return false;
+
   if (_width == 0 || _height == 0)
     return false;
 

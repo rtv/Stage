@@ -1,0 +1,6 @@
+# A camera model can't work without the GUI. It used to assert, and with
+# asserts compiled out (release builds) dereference NULL and crash.
+# expect-exit: 1
+# expect-output: camera models need the GUI: run without -g, or remove the camera
+
+position( name "r0" camera( pose [ 0 0 0 0 ] ) )

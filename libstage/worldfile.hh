@@ -106,6 +106,11 @@ public:
       this count and fails the load if it is non-zero. */
   int ReadErrorCount() const { return read_errors; }
 
+  /** Report an error about an entity (at the first of its properties, if
+      it has any) and count it, so World::Load fails. For problems found by
+      models while loading, e.g. a model that can't work in this mode. */
+  void ReportError(int entity, const char *message);
+
 private:
   int read_errors = 0;
 

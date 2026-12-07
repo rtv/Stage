@@ -249,6 +249,19 @@ bool Worldfile::WarnUnused()
   return unused;
 }
 
+void Worldfile::ReportError(int entity, const char *message)
+{
+  int token = -1;
+  for (CProperty *property : property_order)
+    if (property->entity == entity) {
+      token = property->token;
+      break;
+    }
+  const char *type = GetEntityType(entity);
+  Report(true, token, "%s '%s': %s", "model", type ? type : "?", message);
+  read_errors++;
+}
+
 void Worldfile::MarkUsed(int entity, const char *name)
 {
   CProperty *property = GetProperty(entity, name);
