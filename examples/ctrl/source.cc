@@ -38,8 +38,9 @@ extern "C" int Init(Model *mod, CtrlArgs *args)
   std::vector<std::string> words;
   split(args->worldfile, std::string(" \t"), words);
 
-  // expect a capacity as the 1th argument
-  assert(words.size() == 2);
+  // expect a capacity as the 1th argument (fasr2.world passes a second
+  // number, which is unused)
+  assert(words.size() >= 2);
   assert(words[1].size() > 0);
 
   info_t *info = new info_t;
