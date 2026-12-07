@@ -1941,7 +1941,10 @@ global coordinate frame is the parent is NULL. */
       is true. Only the main thread writes; workers read the cache when
       valid or recompute (without writing) when dirty. */
   mutable Pose cached_global_pose;
-  mutable std::atomic<bool> global_pose_dirty;
+  // Initialised here so every constructor gets it: before C++20 a
+  // default-constructed std::atomic holds garbage, and the pose-only dummy
+  // Model() didn't set it, so its GetGlobalPose() could return garbage.
+  mutable std::atomic<bool> global_pose_dirty{ true };
 
   /** Recursively mark this model and all descendants' global-pose cache
       as dirty. Called whenever a pose-changing operation occurs. */

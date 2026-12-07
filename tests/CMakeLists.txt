@@ -32,3 +32,11 @@ ENDFOREACH( test )
 # Parser fuzzer: "make worldfile_fuzz" (see the comment at the top of the file).
 ADD_EXECUTABLE( worldfile_fuzz EXCLUDE_FROM_ALL worldfile/fuzz_worldfile.cc )
 TARGET_LINK_LIBRARIES( worldfile_fuzz stage )
+
+# libstage unit tests: one CTest per test name.
+ADD_EXECUTABLE( model_unit libstage/model_unit.cc )
+TARGET_LINK_LIBRARIES( model_unit stage )
+FOREACH( test dummy_model_global_pose )
+  ADD_TEST( NAME model_unit/${test} COMMAND model_unit ${test} )
+  SET_TESTS_PROPERTIES( model_unit/${test} PROPERTIES TIMEOUT 30 )
+ENDFOREACH( test )

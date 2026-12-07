@@ -247,18 +247,22 @@ void ModelFiducial::Update(void)
   Model edge; // dummy model used to find bounds in the sets
 
   edge.pose = Pose(gp.x - rng, gp.y, 0, 0); // LEFT
+  edge.InvalidateGlobalPose(); // pose set directly, so drop any cached global pose
   std::set<Model *, World::ltx>::iterator xmin =
       world->models_with_fiducials_byx.lower_bound(&edge); // O(log(n))
 
   edge.pose = Pose(gp.x + rng, gp.y, 0, 0); // RIGHT
+  edge.InvalidateGlobalPose(); // pose set directly, so drop any cached global pose
   const std::set<Model *, World::ltx>::iterator xmax =
       world->models_with_fiducials_byx.upper_bound(&edge);
 
   edge.pose = Pose(gp.x, gp.y - rng, 0, 0); // BOTTOM
+  edge.InvalidateGlobalPose(); // pose set directly, so drop any cached global pose
   std::set<Model *, World::lty>::iterator ymin =
       world->models_with_fiducials_byy.lower_bound(&edge);
 
   edge.pose = Pose(gp.x, gp.y + rng, 0, 0); // TOP
+  edge.InvalidateGlobalPose(); // pose set directly, so drop any cached global pose
   const std::set<Model *, World::lty>::iterator ymax =
       world->models_with_fiducials_byy.upper_bound(&edge);
 
