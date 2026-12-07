@@ -161,8 +161,11 @@ bool Worldfile::LoadCommon()
   }
 
   // Dump contents and exit if this file is meant for debugging only.
+  // Load() still returns false so nothing is simulated; callers use
+  // IsTestFile() to tell this apart from a real load failure.
   if (ReadInt(0, "test", 0) != 0) {
-    PRINT_ERR("this is a test file; quitting");
+    test_file = true;
+    printf("[%s is a test file: dumping its contents, not simulating]\n", filename.c_str());
     DumpTokens();
     DumpMacros();
     DumpEntities();

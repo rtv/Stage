@@ -396,7 +396,8 @@ bool World::Load(const std::string &worldfile_path)
 
   this->wf = new Worldfile();
   if (!wf->Load(worldfile_path)) {
-    PRINT_ERR1(" Failed to open file %s", worldfile_path.c_str());
+    if (!wf->IsTestFile())
+      PRINT_ERR1(" Failed to load file %s", worldfile_path.c_str());
     return false;
   }
 
@@ -406,6 +407,11 @@ bool World::Load(const std::string &worldfile_path)
   this->SetToken(wf->ReadString(0, "name", worldfile_path));
   LoadWorldPostHook();
   return true;
+}
+
+bool World::IsTestFile() const
+{
+  return wf && wf->IsTestFile();
 }
 
 void World::LoadWorldPostHook()

@@ -149,6 +149,10 @@ int main(int argc, char *argv[])
         world->SetDumpPosesOnQuit(true);
 
       if (!world->Load(worldfilename)) {
+        // A parser test file ("test 1") is dumped instead of simulated;
+        // that is success, not failure.
+        if (world->IsTestFile())
+          return EXIT_SUCCESS;
         // World::Load has already printed the reason. Without this, a bad
         // filename left the GUI-less sim waiting forever on an empty world.
         fprintf(stderr, "stage: failed to load world file \"%s\"\n", worldfilename);

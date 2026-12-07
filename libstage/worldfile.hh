@@ -85,6 +85,15 @@ protected:
   bool LoadCommon();
 
 public:
+  /** True if the last Load() found the global "test" property: the file
+      was parsed and its contents dumped, but it is not meant to be run, so
+      Load() returned false without anything having gone wrong. */
+  bool IsTestFile() const { return test_file; }
+
+private:
+  bool test_file = false;
+
+public:
   bool Load(std::istream &world_content, const std::string &filename = std::string());
 
   // Save world into named file

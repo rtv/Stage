@@ -1179,6 +1179,10 @@ World::GetWorldFile().
 */
   virtual bool Load(const std::string &worldfile_path);
 
+  /** True if the last Load() returned false only because the world file
+      is a parser test file ("test 1"): it was parsed and dumped, not run. */
+  bool IsTestFile() const;
+
   /** Read the world content from the given stream, create a Worldfile
 object and configure the world from the contents, creating models as
 necessary. The created object persists, and can be retrieved later with
