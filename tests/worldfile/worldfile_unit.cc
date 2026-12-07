@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
 #include <map>
 #include <sstream>
 #include <string>
@@ -119,6 +120,35 @@ static void test_empty_value()
   CHECK(wf.ReadErrorCount() == 3);
 }
 
+// Saving a loaded world file writes it back unchanged (Save() rewrites the
+// token stream, so the tokenizer must keep spaces, comments and newlines).
+// Run from the source tree's worlds/ directory.
+static void test_save_round_trip()
+{
+  const char *files[] = { "simple.world", "fasr.world", "pioneer.inc", "sick.inc",
+                          "benchmark/hospital.world", "everything.world" };
+  for (const char *file : files) {
+    std::ifstream in(file);
+    std::stringstream original;
+    original << in.rdbuf();
+    CHECK(!original.str().empty());
+
+    Worldfile wf;
+    std::istringstream text(original.str());
+    CHECK(wf.Load(text, file));
+    const std::string saved_path = std::string(getenv("TMPDIR") ? getenv("TMPDIR") : "/tmp")
+        + "/stage-roundtrip.world";
+    CHECK(wf.Save(saved_path));
+    std::ifstream back(saved_path);
+    std::stringstream saved;
+    saved << back.rdbuf();
+    if (saved.str() != original.str())
+      fprintf(stderr, "%s: saved file differs from the original\n", file);
+    CHECK(saved.str() == original.str());
+    remove(saved_path.c_str());
+  }
+}
+
 int main(int argc, char **argv)
 {
   const std::map<std::string, void (*)()> tests = {
@@ -127,6 +157,7 @@ int main(int argc, char **argv)
     { "tuple_too_short", test_tuple_too_short },
     { "non_numeric_values", test_non_numeric_values },
     { "empty_value", test_empty_value },
+    { "save_round_trip", test_save_round_trip },
   };
   if (argc != 2 || !tests.count(argv[1])) {
     fprintf(stderr, "usage: %s <test>; tests:", argv[0]);
