@@ -117,6 +117,13 @@ public:
 public:
   bool Save(const std::string &filename);
 
+  /** Mark a property, or every property of an entity and its descendants,
+      as used, so WarnUnused() doesn't report it. For settings that are
+      only read in some modes (e.g. GUI settings in a run without a GUI). */
+public:
+  void MarkUsed(int entity, const char *name);
+  void MarkUsed(int entity);
+
   // Check for unused properties and print warnings
 public:
   bool WarnUnused();

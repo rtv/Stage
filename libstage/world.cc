@@ -504,6 +504,20 @@ void World::LoadWorldPostHook()
   for (Model *mod : models)
     mod->InitControllers();
 
+  // Warn about properties nothing read (typos, misplaced properties).
+  // WorldGui does this itself once it has read its own settings; without a
+  // GUI, those settings are known but unread, so don't report them. Keep
+  // this list in step with WorldGui::LoadWorldGuiPostHook.
+  if (!IsGUI()) {
+    wf->MarkUsed(0, "speedup");
+    wf->MarkUsed(0, "paused");
+    wf->MarkUsed(0, "confirm_on_quit");
+    for (int entity(1); entity < wf->GetEntityCount(); ++entity)
+      if (strcmp(wf->GetEntityType(entity), "window") == 0)
+        wf->MarkUsed(entity);
+    wf->WarnUnused();
+  }
+
   putchar('\n');
 }
 

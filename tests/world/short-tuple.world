@@ -1,0 +1,6 @@
+# A tuple with too few values is reported, and stage exits 1. It used to
+# exit(-1) from inside libstage.
+# expect-exit: 1
+# expect-output: property 'pose' needs at least 4 values, but has 2
+
+position( name "r0" pose [ 1 2 ] )

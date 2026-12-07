@@ -1,0 +1,7 @@
+# A misspelled property is reported without a GUI too (it used to be
+# reported only with a GUI, and only if the world had a "window" section).
+# expect-output: property 'quit_tiem' in 'world' is not used
+# expect-output: property 'colour' in 'position' is not used
+
+quit_tiem 10
+position( name "r0" colour "red" )

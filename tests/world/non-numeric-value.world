@@ -1,0 +1,8 @@
+# A value that isn't a number is an error. It used to read silently as 0
+# (here a resolution of 0, which stage then divides by).
+# expect-exit: 1
+# expect-output: property 'resolution' should be a number, but is "abc"
+# expect-output: 1 error(s) in world file
+
+resolution "abc"
+position( name "r0" )

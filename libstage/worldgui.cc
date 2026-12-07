@@ -353,10 +353,10 @@ void WorldGui::LoadWorldGuiPostHook(usec_t load_start_time)
         canvas->last_selection = model;
       }
     }
-
-    // warn about unused WF lines
-    wf->WarnUnused();
   }
+
+  // warn about properties nothing read (typos, misplaced properties)
+  wf->WarnUnused();
 
   const usec_t load_end_time = RealTimeNow();
 

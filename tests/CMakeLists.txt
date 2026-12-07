@@ -9,6 +9,16 @@ FOREACH( world ${worldfile_tests} )
   SET_TESTS_PROPERTIES( worldfile/${name} PROPERTIES TIMEOUT 30 )
 ENDFOREACH( world )
 
+# World tests: run stage on a world and check its exit status and output.
+FILE( GLOB world_tests "${CMAKE_CURRENT_SOURCE_DIR}/world/*.world" )
+FOREACH( world ${world_tests} )
+  GET_FILENAME_COMPONENT( name ${world} NAME_WE )
+  ADD_TEST( NAME world/${name}
+            COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/world/run_test.sh
+                    $<TARGET_FILE:stagebinary> ${world} )
+  SET_TESTS_PROPERTIES( world/${name} PROPERTIES TIMEOUT 30 )
+ENDFOREACH( world )
+
 # Worldfile unit tests: one CTest per test name.
 ADD_EXECUTABLE( worldfile_unit worldfile/worldfile_unit.cc )
 TARGET_LINK_LIBRARIES( worldfile_unit stage )

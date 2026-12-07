@@ -230,15 +230,38 @@ bool Worldfile::WarnUnused()
 {
   bool unused = false;
 
-  for (auto &kv : properties) {
-    if (!kv.second->used) {
-      PRINT_WARN3("worldfile %s:%d : property [%s] is defined but not used", this->filename.c_str(),
-                  kv.second->line, kv.second->name.c_str());
+  // in the order the properties appear in the file
+  for (CProperty *property : property_order) {
+    if (!property->used) {
+      const char *type = GetEntityType(property->entity);
+      PRINT_WARN4("%s:%d : property '%s' in '%s' is not used (misspelled, or not valid here?)",
+                  this->filename.c_str(), property->line, property->name.c_str(),
+                  (type && type[0]) ? type : "world");
       unused = true;
     }
   }
+  fflush(stdout); // warnings go to stdout; don't leave them in a buffer
 
   return unused;
+}
+
+void Worldfile::MarkUsed(int entity, const char *name)
+{
+  CProperty *property = GetProperty(entity, name);
+  if (property)
+    property->used = true;
+}
+
+void Worldfile::MarkUsed(int entity)
+{
+  for (CProperty *property : property_order) {
+    // is the property's entity this entity or one of its descendants?
+    for (int e = property->entity; e >= 0; e = GetEntityParent(e))
+      if (e == entity) {
+        property->used = true;
+        break;
+      }
+  }
 }
 
 ///////////////////////////////////////////////////////////////////////////

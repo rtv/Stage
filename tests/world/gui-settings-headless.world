@@ -1,0 +1,8 @@
+# Settings only the GUI reads are not reported as unused without a GUI.
+# expect-no-output: is not used
+
+speedup -1
+paused 0
+confirm_on_quit 0
+window( size [ 400 300 ] scale 20 show_data 1 )
+position( name "r0" )
