@@ -1,6 +1,8 @@
 // Unit tests for Stg::Model. usage: model_unit <test name>  (one CTest each)
 #include "stage.hh"
 #include <algorithm>
+#include <cmath>
+#include <sstream>
 #include <cstdio>
 #include <cstring>
 #include <map>
@@ -159,6 +161,35 @@ static void test_set_parent_null()
   CHECK(!contains(holder->GetChildren(), puck));
 }
 
+// Energy used per step is power x the step's duration. It used a fixed
+// 100 ms, so with "interval_sim 20" (as fasr.world has) robots drained and
+// charged 5 times too fast.
+static void test_energy_uses_sim_interval()
+{
+  test_world(); // runs Stg::Init()
+  // Never deleted: destroying a World's models without a GUI makes OpenGL
+  // calls (a separate, known problem).
+  Stg::World &world = *new Stg::World("energy");
+  std::istringstream text("interval_sim 10\nquit_time 0\n"
+                          "model( name \"m\" watts 100 kjoules 1 kjoules_capacity 1 )\n");
+  CHECK(world.Load(text, "energy.world"));
+  Stg::Model *m = world.GetModel("m");
+  CHECK(m != NULL);
+  if (!m)
+    return;
+  m->Subscribe(); // energy is only accounted for while a model is in use
+  Stg::PowerPack *pp = m->FindPowerPack();
+  CHECK(pp != NULL);
+  if (!pp)
+    return;
+  const double before = pp->GetStored();
+  for (int i = 0; i < 10; i++) // 10 steps of 10 ms
+    world.Update();
+  const double used = before - pp->GetStored();
+  fprintf(stderr, "used %.3f J (expected 10 J: 100 W for 0.1 s)\n", used);
+  CHECK(fabs(used - 10.0) < 1e-6);
+}
+
 int main(int argc, char **argv)
 {
   const std::map<std::string, void (*)()> tests = {
@@ -167,6 +198,7 @@ int main(int argc, char **argv)
     { "remove_callback_with_arg", test_remove_callback_with_arg },
     { "callback_add_remove_while_calling", test_callback_add_remove_while_calling },
     { "set_parent_null", test_set_parent_null },
+    { "energy_uses_sim_interval", test_energy_uses_sim_interval },
   };
   if (argc != 2 || !tests.count(argv[1])) {
     fprintf(stderr, "usage: %s <test>\n", argv[0]);

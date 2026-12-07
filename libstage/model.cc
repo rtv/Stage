@@ -667,10 +667,15 @@ void Model::UpdateCharge()
   PowerPack *mypp = FindPowerPack();
   assert(mypp);
 
+  // UpdateCharge runs every simulation step, so energy moves for the
+  // step's duration. (It used interval_energy, a fixed 100 ms, so with a
+  // shorter interval_sim energy drained and charged too fast.)
+  const double step_seconds = world->sim_interval * 1e-6;
+
   if (watts > 0) // dissipation rate
   {
     // consume  energy stored in the power pack
-    mypp->Dissipate(watts * (interval_energy * 1e-6), GetGlobalPose());
+    mypp->Dissipate(watts * step_seconds, GetGlobalPose());
   }
 
   if (watts_give > 0) // transmission to other powerpacks max rate
@@ -692,7 +697,7 @@ void Model::UpdateCharge()
         //		toucher->Token(), toucher->watts_take );
 
         const watts_t rate = std::min(watts_give, toucher->watts_take);
-        const joules_t amount = rate * interval_energy * 1e-6;
+        const joules_t amount = rate * step_seconds;
 
         // printf ( "moving %.2f joules from %s to %s\n",
         //		 amount, token, toucher->token );
