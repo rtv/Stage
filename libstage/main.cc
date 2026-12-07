@@ -148,7 +148,12 @@ int main(int argc, char *argv[])
       if (dump_poses)
         world->SetDumpPosesOnQuit(true);
 
-      world->Load(worldfilename);
+      if (!world->Load(worldfilename)) {
+        // World::Load has already printed the reason. Without this, a bad
+        // filename left the GUI-less sim waiting forever on an empty world.
+        fprintf(stderr, "stage: failed to load world file \"%s\"\n", worldfilename);
+        return EXIT_FAILURE;
+      }
       world->ShowClock(showclock);
 
       if (!world->paused)
