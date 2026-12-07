@@ -50,7 +50,15 @@ endif( PROJECT_OS_OSX)
 
 #####################################
 # Build type cflags
-SET (OPTIMIZE "-O3 -march=native -flto")
+SET (OPTIMIZE "-O3 -flto")
+
+# Tune for the build machine's CPU. Off by default: binaries built with it
+# may crash ("illegal instruction") on older CPUs. Enable for local benchmarking.
+OPTION (STAGE_NATIVE_ARCH "Compile with -march=native for the build machine's CPU" OFF)
+IF (STAGE_NATIVE_ARCH)
+  SET (OPTIMIZE "${OPTIMIZE} -march=native")
+  MESSAGE( STATUS "STAGE_NATIVE_ARCH: compiling with -march=native" )
+ENDIF (STAGE_NATIVE_ARCH)
 
 SET (CMAKE_CXX_FLAGS_RELEASE "${FORCE_ARCH} ${OPTIMIZE} -DNDEBUG ${WALL}" CACHE INTERNAL "CXX Flags for release" FORCE)
 SET (CMAKE_CXX_FLAGS_DEBUG "-ggdb  ${FORCE_ARCH} ${WALL} -DDEBUG" CACHE INTERNAL "CXX Flags for debug" FORCE)
