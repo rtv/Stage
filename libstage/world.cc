@@ -674,6 +674,16 @@ bool World::Update()
   // printf( "x %lu y %lu\n", models_with_fiducials_byy.size(),
   //			models_with_fiducials_byx.size() );
 
+  // Update the position of all position models based on their velocity,
+  // single-threaded and BEFORE any sensing. Move re-renders moving models
+  // into the occupancy grid. Although Move writes one grid layer while
+  // sensors read the other, the Region block counts and cell storage are
+  // shared by both layers (Region::RemoveBlock frees a region's cells when
+  // it empties), so moving concurrently with worker-thread sensing raced
+  // and crashed in World::Raytrace.
+  for (ModelPosition *mp : active_velocity)
+    mp->Move();
+
   // handle the zeroth queue synchronously in the main thread
   ConsumeQueue(0);
 
@@ -684,11 +694,6 @@ bool World::Update()
   // puts( "main thread signalling workers" );
   pthread_cond_broadcast(&threads_start_cond);
   pthread_mutex_unlock(&sync_mutex);
-
-  // update the position of all position models based on their velocity
-  // while sensor models are running in other threads
-  for (ModelPosition *mp : active_velocity)
-    mp->Move();
 
   pthread_mutex_lock(&sync_mutex);
   // wait for all the last update job to complete - it will
