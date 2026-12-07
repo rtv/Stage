@@ -105,6 +105,12 @@ static const double WATTS = 1.0; // base cost of position device
 
 // simple odometry error model parameters. the error is selected at
 // random in the interval -MAX/2 to +MAX/2 at startup
+// limit v to [-limit, limit]
+static inline double clamp(double v, double limit)
+{
+  return std::max(-limit, std::min(v, limit));
+}
+
 static const double INTEGRATION_ERROR_MAX_X = 0.03;
 static const double INTEGRATION_ERROR_MAX_Y = 0.03;
 static const double INTEGRATION_ERROR_MAX_Z = 0.00; // note zero!
@@ -397,10 +403,13 @@ void ModelPosition::Update(void)
       case DRIVE_OMNI: {
         // this is easy - we just reduce the errors in each axis
         // independently with a proportional controller, speed
-        // limited
-        vel.x = std::min(x_error, max_speed_x);
-        vel.y = std::min(y_error, max_speed_y);
-        vel.a = std::min(a_error, max_speed_a);
+        // limited. The position errors are in the world frame and the
+        // velocities in the robot's, so rotate them (they were used
+        // as they were, which only worked facing along +x).
+        const double ca(cos(est_pose.a)), sa(sin(est_pose.a));
+        vel.x = clamp(x_error * ca + y_error * sa, max_speed_x);
+        vel.y = clamp(y_error * ca - x_error * sa, max_speed_y);
+        vel.a = clamp(a_error, max_speed_a);
       } break;
 
       case DRIVE_DIFFERENTIAL: {
@@ -419,8 +428,7 @@ void ModelPosition::Update(void)
         if (fabs(x_error) < close_enough && fabs(y_error) < close_enough) {
           PRINT_DEBUG("TURNING ON THE SPOT");
           // turn on the spot to minimize the error
-          calc.a = std::min(a_error, max_speed_a);
-          calc.a = std::max(a_error, -max_speed_a);
+          calc.a = clamp(a_error, max_speed_a);
         } else {
           PRINT_DEBUG("TURNING TO FACE THE GOAL POINT");
           // turn to face the goal point
@@ -428,8 +436,7 @@ void ModelPosition::Update(void)
           double goal_distance = hypot(y_error, x_error);
 
           a_error = normalize(goal_angle - est_pose.a);
-          calc.a = std::min(a_error, max_speed_a);
-          calc.a = std::max(a_error, -max_speed_a);
+          calc.a = clamp(a_error, max_speed_a);
 
           PRINT_DEBUG2("steer errors: %.2f %.2f \n", a_error, goal_distance);
 
@@ -509,8 +516,10 @@ void ModelPosition::Update(void)
     const double dx = (vel.x * dt) * (1.0 + integration_error.x);
     const double dy = (vel.y * dt) * (1.0 + integration_error.y);
 
-    est_pose.x += dx * cosa + dy * sina;
-    est_pose.y -= dy * cosa - dx * sina;
+    // rotate the robot-frame motion (dx forward, dy to the left) into the
+    // odometry frame (the dy terms had the wrong sign)
+    est_pose.x += dx * cosa - dy * sina;
+    est_pose.y += dx * sina + dy * cosa;
   } break;
 
   default:

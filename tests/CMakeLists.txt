@@ -38,7 +38,8 @@ ADD_EXECUTABLE( model_unit libstage/model_unit.cc )
 TARGET_LINK_LIBRARIES( model_unit stage )
 FOREACH( test dummy_model_global_pose callback_order remove_callback_with_arg
                 callback_add_remove_while_calling set_parent_null
-                energy_uses_sim_interval )
+                energy_uses_sim_interval odometry_sideways omni_goto_any_heading
+                goto_speed_limits )
   ADD_TEST( NAME model_unit/${test} COMMAND model_unit ${test} )
   SET_TESTS_PROPERTIES( model_unit/${test} PROPERTIES TIMEOUT 30 )
 ENDFOREACH( test )

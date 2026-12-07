@@ -190,6 +190,89 @@ static void test_energy_uses_sim_interval()
   CHECK(fabs(used - 10.0) < 1e-6);
 }
 
+// A headless world from world-file text, with one subscribed position
+// model named "r". Never deleted (see test_energy_uses_sim_interval).
+static Stg::ModelPosition *position_world(const std::string &model)
+{
+  test_world(); // runs Stg::Init()
+  Stg::World &world = *new Stg::World("position");
+  std::istringstream text("interval_sim 100\nquit_time 0\n" + model + "\n");
+  if (!world.Load(text, "position.world"))
+    return NULL;
+  Stg::ModelPosition *r = dynamic_cast<Stg::ModelPosition *>(world.GetModel("r"));
+  if (r)
+    r->Subscribe();
+  return r;
+}
+
+static void step(Stg::ModelPosition *r, int n)
+{
+  for (int i = 0; i < n; i++)
+    r->GetWorld()->Update();
+}
+
+// Odometry of a sideways (omni) motion: 0.5 m/s to the robot's left for
+// 1 s is +0.5 m in y. The y term had the wrong sign in both axes.
+static void test_odometry_sideways()
+{
+  Stg::ModelPosition *r = position_world(
+      "position( name \"r\" drive \"omni\" localization \"odom\" odom_error [ 0 0 0 0 ] )");
+  CHECK(r != NULL);
+  if (!r)
+    return;
+  r->SetSpeed(0, 0.5, 0);
+  step(r, 10);
+  const Stg::Pose truth = r->GetGlobalPose();
+  fprintf(stderr, "true y %.3f, odometry y %.3f\n", truth.y, r->est_pose.y);
+  // (the true pose lags the estimate by one step: 9 of the 10 steps moved)
+  CHECK(fabs(truth.y - 0.5) < 0.06);
+  CHECK(fabs(r->est_pose.y - 0.5) < 1e-6);
+  CHECK(fabs(r->est_pose.x) < 1e-6);
+}
+
+// Omni position control drives towards the goal whatever the heading: the
+// goal error is in the world frame and must be turned into the robot's
+// frame. Facing +y, going to (1, 0) went the wrong way.
+static void test_omni_goto_any_heading()
+{
+  Stg::ModelPosition *r = position_world(
+      "position( name \"r\" drive \"omni\" localization \"gps\" pose [ 0 0 0 90 ] )");
+  CHECK(r != NULL);
+  if (!r)
+    return;
+  r->GoTo(1, 0, M_PI / 2);
+  step(r, 60); // 6 s: plenty at 0.4 m/s
+  const Stg::Pose p = r->GetGlobalPose();
+  fprintf(stderr, "omni goto (1, 0) facing +y: reached (%.3f, %.3f)\n", p.x, p.y);
+  CHECK(fabs(p.x - 1) < 0.05 && fabs(p.y) < 0.05);
+}
+
+// Position control limits its speeds. The differential drive's turn rate
+// had no upper limit (a min() was overwritten by the max() after it), and
+// the omni drive had no lower limit.
+static void test_goto_speed_limits()
+{
+  Stg::ModelPosition *d = position_world(
+      "position( name \"r\" drive \"diff\" localization \"gps\" )");
+  CHECK(d != NULL);
+  if (d) {
+    d->GoTo(0, 0, Stg::dtor(170)); // turn on the spot
+    step(d, 2);
+    fprintf(stderr, "diff turn rate %.3f (limit 1)\n", d->GetVelocity().a);
+    CHECK(fabs(d->GetVelocity().a) <= 1.0 + 1e-9);
+  }
+  Stg::ModelPosition *o = position_world(
+      "position( name \"r\" drive \"omni\" localization \"gps\" )");
+  CHECK(o != NULL);
+  if (o) {
+    o->GoTo(-5, -5, Stg::dtor(-170));
+    step(o, 2);
+    const Stg::Velocity v = o->GetVelocity();
+    fprintf(stderr, "omni speeds %.3f %.3f %.3f (limits 0.4 0.4 1)\n", v.x, v.y, v.a);
+    CHECK(fabs(v.x) <= 0.4 + 1e-9 && fabs(v.y) <= 0.4 + 1e-9 && fabs(v.a) <= 1.0 + 1e-9);
+  }
+}
+
 int main(int argc, char **argv)
 {
   const std::map<std::string, void (*)()> tests = {
@@ -199,6 +282,9 @@ int main(int argc, char **argv)
     { "callback_add_remove_while_calling", test_callback_add_remove_while_calling },
     { "set_parent_null", test_set_parent_null },
     { "energy_uses_sim_interval", test_energy_uses_sim_interval },
+    { "odometry_sideways", test_odometry_sideways },
+    { "omni_goto_any_heading", test_omni_goto_any_heading },
+    { "goto_speed_limits", test_goto_speed_limits },
   };
   if (argc != 2 || !tests.count(argv[1])) {
     fprintf(stderr, "usage: %s <test>\n", argv[0]);
