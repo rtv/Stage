@@ -5,6 +5,7 @@
 #include <map>
 #include <new>
 #include <string>
+#include <vector>
 
 static int failures = 0;
 #define CHECK(cond)                                                                                \
@@ -48,10 +49,97 @@ static void test_dummy_model_global_pose()
   edge->~DummyModel();
 }
 
+// Callbacks recorded by the callback tests: (which function, its arg)
+static std::vector<std::pair<char, int> > calls;
+static int cb_a(Stg::Model *, void *arg) { calls.push_back({ 'a', arg ? *(int *)arg : 0 }); return 0; }
+static int cb_b(Stg::Model *, void *arg) { calls.push_back({ 'b', arg ? *(int *)arg : 0 }); return 0; }
+static int cb_once(Stg::Model *, void *) { calls.push_back({ 'o', 0 }); return 1; } // cancel me
+static int cb_remove_b(Stg::Model *mod, void *)
+{
+  calls.push_back({ 'r', 0 });
+  mod->RemoveCallback(Stg::Model::CB_UPDATE, (Stg::model_callback_t)cb_b);
+  return 0;
+}
+
+static Stg::World *test_world()
+{
+  static Stg::World *world = NULL;
+  if (!world) {
+    int argc = 1;
+    char arg0[] = "model_unit", *args[] = { arg0, NULL }, **argv = args;
+    Stg::Init(&argc, &argv);
+    world = new Stg::World("test");
+  }
+  return world;
+}
+
+// Callbacks run in the order they were added. They were kept in a std::set
+// ordered by function address, so the order depended on where the code was
+// loaded (e.g. whether a noise callback ran before or after the Player
+// plugin's publish callback).
+static void test_callback_order()
+{
+  Stg::Model mod(test_world(), NULL, "model", "order");
+  // add the function with the higher address first, so address order and
+  // insertion order disagree
+  const bool a_higher = (uintptr_t)cb_a > (uintptr_t)cb_b;
+  Stg::model_callback_t first = (Stg::model_callback_t)(a_higher ? cb_a : cb_b);
+  Stg::model_callback_t second = (Stg::model_callback_t)(a_higher ? cb_b : cb_a);
+  mod.AddCallback(Stg::Model::CB_UPDATE, first, NULL);
+  mod.AddCallback(Stg::Model::CB_UPDATE, second, NULL);
+  calls.clear();
+  mod.CallCallbacks(Stg::Model::CB_UPDATE);
+  CHECK(calls.size() == 2);
+  if (calls.size() == 2)
+    CHECK(calls[0].first == (a_higher ? 'a' : 'b') && calls[1].first == (a_higher ? 'b' : 'a'));
+}
+
+// RemoveCallback removes a callback whatever argument it was added with.
+// It only matched callbacks added with a NULL argument.
+static void test_remove_callback_with_arg()
+{
+  Stg::Model mod(test_world(), NULL, "model", "remove");
+  int x = 1, y = 2;
+  mod.AddCallback(Stg::Model::CB_UPDATE, (Stg::model_callback_t)cb_a, &x);
+  mod.AddCallback(Stg::Model::CB_UPDATE, (Stg::model_callback_t)cb_a, &y);
+  mod.AddCallback(Stg::Model::CB_UPDATE, (Stg::model_callback_t)cb_b, &x);
+  CHECK(mod.RemoveCallback(Stg::Model::CB_UPDATE, (Stg::model_callback_t)cb_a) == 1);
+  calls.clear();
+  mod.CallCallbacks(Stg::Model::CB_UPDATE);
+  CHECK(calls.size() == 1 && calls[0].first == 'b');
+}
+
+// Adding the same function and argument twice registers it once (as the set
+// did); a callback returning true is cancelled; a callback may remove
+// another callback while callbacks are being called.
+static void test_callback_add_remove_while_calling()
+{
+  Stg::Model mod(test_world(), NULL, "model", "while");
+  int x = 1;
+  mod.AddCallback(Stg::Model::CB_UPDATE, (Stg::model_callback_t)cb_a, &x);
+  mod.AddCallback(Stg::Model::CB_UPDATE, (Stg::model_callback_t)cb_a, &x); // duplicate
+  mod.AddCallback(Stg::Model::CB_UPDATE, (Stg::model_callback_t)cb_once, NULL);
+  mod.AddCallback(Stg::Model::CB_UPDATE, (Stg::model_callback_t)cb_remove_b, NULL);
+  mod.AddCallback(Stg::Model::CB_UPDATE, (Stg::model_callback_t)cb_b, NULL);
+
+  calls.clear();
+  const int remaining = mod.CallCallbacks(Stg::Model::CB_UPDATE);
+  // a, once, remove_b; b was removed before its turn
+  CHECK(calls.size() == 3);
+  CHECK(remaining == 2); // a and remove_b
+
+  calls.clear();
+  mod.CallCallbacks(Stg::Model::CB_UPDATE);
+  CHECK(calls.size() == 2); // a and remove_b; once was cancelled
+}
+
 int main(int argc, char **argv)
 {
   const std::map<std::string, void (*)()> tests = {
     { "dummy_model_global_pose", test_dummy_model_global_pose },
+    { "callback_order", test_callback_order },
+    { "remove_callback_with_arg", test_remove_callback_with_arg },
+    { "callback_add_remove_while_calling", test_callback_add_remove_while_calling },
   };
   if (argc != 2 || !tests.count(argv[1])) {
     fprintf(stderr, "usage: %s <test>\n", argv[0]);

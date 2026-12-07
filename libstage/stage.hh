@@ -1887,10 +1887,11 @@ creating the quadric for each flag */
   } callback_type_t;
 
 protected:
-  /** A list of callback functions can be attached to any
-address. When Model::CallCallbacks( void*) is called, the
-callbacks are called.*/
-  std::vector<std::set<cb_t> > callbacks;
+  /** The callbacks registered for each callback type, in the order they
+were added; CallCallbacks(type) calls them in that order. (A std::set
+ordered them by function address, which varied from run to run.) Sized
+here too so the pose-only dummy Model() has a slot for each type. */
+  std::vector<std::vector<cb_t> > callbacks = std::vector<std::vector<cb_t> >(__CB_TYPE_COUNT);
 
   /** Default color of the model's blocks.*/
   Color color;
