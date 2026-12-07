@@ -6,3 +6,7 @@ FOREACH( world ${worldfile_tests} )
             COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/worldfile/run_test.sh
                     $<TARGET_FILE:stagebinary> ${world} )
 ENDFOREACH( world )
+
+# Parser fuzzer: "make worldfile_fuzz" (see the comment at the top of the file).
+ADD_EXECUTABLE( worldfile_fuzz EXCLUDE_FROM_ALL worldfile/fuzz_worldfile.cc )
+TARGET_LINK_LIBRARIES( worldfile_fuzz stage )
