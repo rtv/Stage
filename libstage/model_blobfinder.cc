@@ -200,6 +200,10 @@ void ModelBlobfinder::Update(void)
     }
 
     unsigned int left = s - 1;
+    // s is now the first pixel after this blob; step back so the loop's
+    // s++ lands on it (it used to skip it, so a blob directly following
+    // another lost its first pixel)
+    s = left;
 
     // if we have color filters in place, check to see if we're looking for this
     // color

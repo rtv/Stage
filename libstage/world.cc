@@ -826,8 +826,10 @@ void World::Raytrace(const Pose &gpose, // global pose
   const size_t sample_count = results.size();
 
   for (size_t s(0); s < sample_count; ++s) {
-    // aim the ray in the right direction before tracing
-    ray.origin.a = (s * fov / (double)(sample_count - 1)) - starta;
+    // aim the ray in the right direction before tracing; a single ray
+    // looks straight ahead (fov / (sample_count - 1) was 0/0 for it)
+    ray.origin.a = (sample_count == 1) ? gpose.a
+                                       : (s * fov / (double)(sample_count - 1)) - starta;
     results[s] = Raytrace(ray);
   }
 }

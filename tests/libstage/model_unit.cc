@@ -273,6 +273,50 @@ static void test_goto_speed_limits()
   }
 }
 
+// A blobfinder looking straight at the given boxes ("pose x y" and colour),
+// returning its blobs after a couple of updates.
+static std::vector<Stg::ModelBlobfinder::Blob> blobs_seen(unsigned width, const std::string &boxes)
+{
+  Stg::ModelPosition *r = position_world(
+      "position( name \"r\" size [ 0.2 0.2 0.2 ] "
+      "blobfinder( image [ " + std::to_string(width) + " 30 ] fov 60 range 8 ) )\n" + boxes);
+  if (!r)
+    return {};
+  Stg::ModelBlobfinder *bf = dynamic_cast<Stg::ModelBlobfinder *>(r->GetChild("blobfinder:0"));
+  if (!bf)
+    return {};
+  bf->Subscribe();
+  step(r, 3);
+  return bf->GetBlobs();
+}
+
+// A one-pixel-wide blobfinder sees what is straight ahead. Its single ray's
+// angle was 0/0 (NaN): the field of view divided by (samples - 1).
+static void test_blobfinder_single_sample()
+{
+  const auto blobs = blobs_seen(1, "model( pose [ 2 0 0 0 ] size [ 0.2 1 0.5 ] color \"red\" )");
+  fprintf(stderr, "blobs seen with 1 pixel: %zu\n", blobs.size());
+  CHECK(blobs.size() == 1);
+}
+
+// Two differently coloured boxes side by side make two blobs that meet: the
+// second starts at the pixel after the first ends. The scan skipped the
+// first pixel of a blob that directly followed another.
+static void test_blobfinder_adjacent_blobs()
+{
+  const unsigned width = 60;
+  const auto blobs = blobs_seen(width, "model( pose [ 2 0.25 0 0 ] size [ 0.2 0.5 0.5 ] color \"red\" )\n"
+                                       "model( pose [ 2 -0.25 0 0 ] size [ 0.2 0.5 0.5 ] color \"green\" )");
+  CHECK(blobs.size() == 2);
+  if (blobs.size() != 2)
+    return;
+  // image columns are mirrored from scan order: convert back
+  const unsigned a_first = width - 1 - blobs[0].right, a_last = width - 1 - blobs[0].left;
+  const unsigned b_first = width - 1 - blobs[1].right, b_last = width - 1 - blobs[1].left;
+  fprintf(stderr, "blob A scan %u..%u, blob B scan %u..%u\n", a_first, a_last, b_first, b_last);
+  CHECK(b_first == a_last + 1);
+}
+
 int main(int argc, char **argv)
 {
   const std::map<std::string, void (*)()> tests = {
@@ -285,6 +329,8 @@ int main(int argc, char **argv)
     { "odometry_sideways", test_odometry_sideways },
     { "omni_goto_any_heading", test_omni_goto_any_heading },
     { "goto_speed_limits", test_goto_speed_limits },
+    { "blobfinder_single_sample", test_blobfinder_single_sample },
+    { "blobfinder_adjacent_blobs", test_blobfinder_adjacent_blobs },
   };
   if (argc != 2 || !tests.count(argv[1])) {
     fprintf(stderr, "usage: %s <test>\n", argv[0]);
