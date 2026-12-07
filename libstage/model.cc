@@ -1291,8 +1291,9 @@ void Model::Load()
 
   PRINT_DEBUG1("Model \"%s\" loading...", token.c_str());
 
-  // choose the thread to run in, if thread_safe > 0
-  event_queue_num = wf->ReadInt(wf_entity, "event_queue", event_queue_num);
+  // (An "event_queue" property used to be read here, but Startup() always
+  // chooses the queue itself, so it had no effect. It is no longer read,
+  // so a world that sets it gets the usual "not used" warning.)
 
   if (wf->PropertyExists(wf_entity, "joules")) {
     if (!power_pack)
@@ -1467,6 +1468,10 @@ void Model::Load()
   int trail_length = wf->ReadInt(wf_entity, "trail_length", (int)trail.size() );
   trail.resize(trail_length);
   trail_interval = wf->ReadInt(wf_entity, "trail_interval", trail_interval);
+  if (trail_interval < 1) { // the GUI takes updates % trail_interval
+    wf->ReportError(wf_entity, "trail_interval must be at least 1");
+    trail_interval = 1;
+  }
 
   this->alwayson = wf->ReadInt(wf_entity, "alwayson", alwayson);
   if (alwayson)

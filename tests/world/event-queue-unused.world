@@ -1,0 +1,4 @@
+# The "event_queue" property has no effect, so it is reported as unused.
+# expect-output: property 'event_queue' in 'position' is not used
+
+position( name "r0" event_queue 1 )

@@ -1,0 +1,6 @@
+# trail_interval is how many steps apart trail points are; 0 is
+# meaningless and made the GUI divide by zero.
+# expect-exit: 1
+# expect-output: trail_interval must be at least 1
+
+position( name "r0" trail_interval 0 )
