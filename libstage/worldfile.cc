@@ -1041,6 +1041,11 @@ bool Worldfile::ParseTokenDefine(int *index, int *line)
     case TokenCloseEntity:
       count--;
       if (count == 0) {
+        // "define name ( )" or "define ( )": no entity type to expand to
+        if (macroname == NULL || entityname == NULL) {
+          PARSE_ERR("missing name in macro definition", *line);
+          return false;
+        }
         AddMacro(macroname, entityname, *line, starttoken, i);
         *index = i;
         return true;

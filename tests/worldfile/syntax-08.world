@@ -1,0 +1,9 @@
+
+# Desc: Test world file with a macro that has no entity type (empty body).
+#       This used to crash: AddMacro was given a NULL entity name.
+
+test 1
+
+define sonar_p2dx ( )
+
+## stage error : worldfile.cc : syntax-08.world:7 : missing name in macro definition
