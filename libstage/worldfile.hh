@@ -419,6 +419,10 @@ private:
 private:
   std::map<std::string, CMacro> macros;
 
+  // Macros currently being expanded, innermost last (to detect cycles)
+private:
+  std::vector<const CMacro *> macro_expansion;
+
   // Private entity class
 private:
   class CEntity {

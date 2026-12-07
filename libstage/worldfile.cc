@@ -1097,10 +1097,22 @@ bool Worldfile::ParseTokenEntity(int entity, int *index, int *line)
 
   // If the entity name is a macro...
   if (macro) {
+    // A macro defined in terms of itself, directly or through other
+    // macros, would expand forever.
+    for (const CMacro *m : macro_expansion)
+      if (m == macro) {
+        PRINT_ERR3("%s:%d : macro '%s' is defined in terms of itself", this->filename.c_str(),
+                   macro->line, macro->macroname.c_str());
+        return false;
+      }
+
     int nentity = this->entities.size();
     int mindex = macro->starttoken;
     int mline = macro->line;
-    if (!ParseTokenEntity(entity, &mindex, &mline))
+    macro_expansion.push_back(macro);
+    const bool expanded = ParseTokenEntity(entity, &mindex, &mline);
+    macro_expansion.pop_back();
+    if (!expanded)
       return false;
     entity = nentity;
 

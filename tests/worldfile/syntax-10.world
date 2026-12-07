@@ -1,0 +1,12 @@
+
+# Desc: Test world file with two macros defined in terms of each other.
+#       This used to recurse until the stack overflowed (segfault).
+
+test 1
+
+define ping pong ( )
+define pong ping ( )
+
+ping ( )
+
+## stage error : worldfile.cc : syntax-10.world:7 : macro 'ping' is defined in terms of itself
