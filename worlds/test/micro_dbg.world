@@ -1,0 +1,36 @@
+# micro_dbg.world — single robot sensing ONLY static geometry.
+# Isolates the analytic-vs-grid comparison from robot-robot one-tick-layer
+# effects: all hits are against immutable walls/boxes, so any divergence is
+# pure quantization or silhouette grazing. Expect near-zero mean, a thin tail.
+
+include "../pioneer.inc"
+include "../sick.inc"
+
+resolution 0.02
+quit_time 20
+threads 1
+
+window ( size [ 700 700 ] scale 40 )
+
+define obox model ( color "gray50" obstacle_return 1 ranger_return 1 )
+
+# thick-walled 12x12 arena (grid-reliable)
+obox ( name "wall_b" pose [ 0 -6 0 0 ] size [ 12.3 0.3 0.8 ] )
+obox ( name "wall_t" pose [ 0  6 0 0 ] size [ 12.3 0.3 0.8 ] )
+obox ( name "wall_l" pose [ -6 0 0 0 ] size [ 0.3 12.3 0.8 ] )
+obox ( name "wall_r" pose [  6 0 0 0 ] size [ 0.3 12.3 0.8 ] )
+
+# obstacles: axis-aligned, 45 deg, 30 deg
+obox ( name "box_axis" pose [ 3   0   0   0  ] size [ 1.0 1.0 0.5 ] )
+obox ( name "box_45"   pose [ 0   3   0   45 ] size [ 1.0 1.0 0.5 ] )
+obox ( name "box_30"   pose [ -3 -2   0   30 ] size [ 1.5 0.6 0.5 ] )
+
+# single wandering robot — senses only the static scene above
+pioneer2dx
+(
+  name "r0"
+  pose [ -4 -4 0 30 ]
+  sicklaser( pose [ 0 0 0 0 ] )
+  ctrl "wander"
+  localization "gps"
+)

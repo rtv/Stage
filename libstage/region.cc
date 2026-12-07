@@ -96,8 +96,7 @@ void SuperRegion::DrawOccupancy(void) const
           for (unsigned int q = 0; q < REGIONWIDTH; ++q) {
             const Cell &c = r->cells[p + (q * REGIONWIDTH)];
 
-            if (c.blocks[0].size()) // layer 0
-            {
+            if (c.blocks.size()) {
               const GLfloat xx = p + (x << RBITS);
               const GLfloat yy = q + (y << RBITS);
 
@@ -109,24 +108,7 @@ void SuperRegion::DrawOccupancy(void) const
               rects.push_back(yy + 1);
               rects.push_back(xx);
               rects.push_back(yy + 1);
-	    }
-
-            if (c.blocks[1].size()) // layer 1
-            {
-              const GLfloat xx = p + (x << RBITS);
-              const GLfloat yy = q + (y << RBITS);
-              const double dx = 0.1;
-
-              rects.push_back(xx + dx);
-              rects.push_back(yy + dx);
-              rects.push_back(xx + 1 - dx);
-              rects.push_back(yy + dx);
-              rects.push_back(xx + 1 - dx);
-              rects.push_back(yy + 1 - dx);
-              rects.push_back(xx + dx);
-              rects.push_back(yy + 1 - dx);
             }
-
 	  }
       }
       ++r; // next region quickly
@@ -218,7 +200,7 @@ static inline const std::vector<GLfloat> DrawBlock(GLfloat x, GLfloat y, GLfloat
   return v;
 }
 
-void SuperRegion::DrawVoxels(unsigned int layer) const
+void SuperRegion::DrawVoxels() const
 {
   glPushMatrix();
   GLfloat scale = 1.0 / world->Resolution();
@@ -238,7 +220,7 @@ void SuperRegion::DrawVoxels(unsigned int layer) const
       if (r->count) // not an empty region
         for (int p = 0; p < REGIONWIDTH; ++p)
           for (int q = 0; q < REGIONWIDTH; ++q) {
-            const std::vector<Block *> &blocks = r->cells[p + (q * REGIONWIDTH)].blocks[layer];
+            const std::vector<Block *> &blocks = r->cells[p + (q * REGIONWIDTH)].blocks;
 
             if (blocks.size()) // not an empty cell
             {
@@ -279,20 +261,18 @@ void SuperRegion::DrawVoxels(unsigned int layer) const
   glPopMatrix();
 }
 
-void Stg::Cell::AddBlock(Block *b, unsigned int layer)
+void Stg::Cell::AddBlock(Block *b)
 {
   assert(b);
-  assert(layer < 2);
-  blocks[layer].push_back(b);
-  b->rendered_cells[layer].push_back(this);
+  blocks.push_back(b);
+  b->rendered_cells.push_back(this);
   region->AddBlock();
 }
 
-void Stg::Cell::RemoveBlock(Block *b, unsigned int layer)
+void Stg::Cell::RemoveBlock(Block *b)
 {
   assert(b);
-  assert(layer < 2);
 
-  EraseAll( b, blocks[layer] );  
+  EraseAll(b, blocks);
   region->RemoveBlock();
 }

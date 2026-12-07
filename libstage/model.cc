@@ -474,32 +474,32 @@ std::vector<point_int_t> Model::LocalToPixels(const std::vector<point_t> &local)
   return global;
 }
 
-void Model::MapWithChildren(unsigned int layer)
+void Model::MapWithChildren()
 {
-  Map(layer);
+  Map();
 
   // recursive call for all the model's children
   for (Model *child : children)
-    child->MapWithChildren(layer);
+    child->MapWithChildren();
 }
 
-void Model::MapFromRoot(unsigned int layer)
+void Model::MapFromRoot()
 {
-  Root()->MapWithChildren(layer);
+  Root()->MapWithChildren();
 }
 
-void Model::UnMapWithChildren(unsigned int layer)
+void Model::UnMapWithChildren()
 {
-  UnMap(layer);
+  UnMap();
 
   // recursive call for all the model's children
   for (Model *child : children)
-    child->UnMapWithChildren(layer);
+    child->UnMapWithChildren();
 }
 
-void Model::UnMapFromRoot(unsigned int layer)
+void Model::UnMapFromRoot()
 {
-  Root()->UnMapWithChildren(layer);
+  Root()->UnMapWithChildren();
 }
 
 void Model::Subscribe(void)
@@ -794,14 +794,14 @@ kg_t Model::GetMassOfChildren() const
 }
 
 // render all blocks in the group at my global pose and size
-void Model::Map(unsigned int layer)
+void Model::Map()
 {
-  blockgroup.Map(layer);
+  blockgroup.Map();
 }
 
-void Model::UnMap(unsigned int layer)
+void Model::UnMap()
 {
-  blockgroup.UnMap(layer);
+  blockgroup.UnMap();
 }
 
 void Model::BecomeParentOf(Model *child)
@@ -1050,8 +1050,7 @@ void Model::Flag::Draw(GLUquadric *quadric)
 
 void Model::SetGeom(const Geom &val)
 {
-  UnMapWithChildren(0);
-  UnMapWithChildren(1);
+  UnMapWithChildren();
 
   geom = val;
 
@@ -1068,8 +1067,7 @@ void Model::SetGeom(const Geom &val)
 
   NeedRedraw();
 
-  MapWithChildren(0);
-  MapWithChildren(1);
+  MapWithChildren();
 
   CallCallbacks(CB_GEOM);
 }
@@ -1262,11 +1260,8 @@ void Model::SetPose(const Pose &newpose)
 
     NeedRedraw();
 
-    UnMapWithChildren(0);
-    UnMapWithChildren(1);
-
-    MapWithChildren(0);
-    MapWithChildren(1);
+    UnMapWithChildren();
+    MapWithChildren();
 
     world->dirty = true;
   }
@@ -1468,12 +1463,9 @@ void Model::Load()
   // we may well have changed blocks or geometry
   blockgroup.CalcSize();
 
-  // remove and re-add to both layers
-  UnMapWithChildren(0);
-  MapWithChildren(0);
-
-  UnMapWithChildren(1);
-  MapWithChildren(1);
+  // remove and re-add to the occupancy grid
+  UnMapWithChildren();
+  MapWithChildren();
 
   if (this->debug)
     printf("Model \"%s\" is in debug mode\n", Token());

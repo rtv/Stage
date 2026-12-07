@@ -971,7 +971,7 @@ subclasses. */
   std::vector<point_int_t> rt_cells;
   std::vector<point_int_t> rt_candidate_cells;
 
-  static const int DEFAULT_PPM = 50; //<! default resolution in pixels per meter
+  static const int DEFAULT_PPM = 10; //<! default resolution in pixels per meter (coarser than the historic 50)
 
   // --- Command-line overrides applied by main.cc before Load() ---
   // Set negative / false to mean "use worldfile value as-is". Load()
@@ -1015,7 +1015,7 @@ time. */
   virtual Model *RecentlySelectedModel() const { return NULL; }
   /** Add the block to every raytrace bitmap cell that intersects
 the edges of the polygon.*/
-  void MapPoly(const std::vector<point_int_t> &poly, Block *block, unsigned int layer);
+  void MapPoly(const std::vector<point_int_t> &poly, Block *block);
 
   SuperRegion *AddSuperRegion(const point_int_t &coord);
   SuperRegion *GetSuperRegion(const point_int_t &org);
@@ -1053,6 +1053,14 @@ grid pixels */
       pair more cheaply — e.g. ranger sensors walking an arithmetic
       progression of sample angles. */
   RaytraceResult Raytrace(const Ray &ray, double sina, double cosa);
+
+  /** Intersect the ray (origin r.origin, unit direction (cosa,sina) passed as
+      dx,dy) against block b's polygon EDGES in global coordinates. Updates
+      best_t (nearest hit distance, metres) and result on a nearer hit. This is
+      the exact continuous analogue of the coarse occupancy grid, which stamps
+      only the rasterized polygon outline. */
+  void RayBlockPoly(const Block *b, const Ray &r, double dx, double dy, double &best_t,
+                    RaytraceResult &result);
 
   RaytraceResult Raytrace(const Pose &pose, const meters_t range, const ray_test_func_t func,
                           const Model *finder, const void *arg, const bool ztest);
@@ -1265,10 +1273,10 @@ after constructing the block.*/
   ~Block();
 
   /** render the block into the world's raytrace data structure */
-  void Map(unsigned int layer);
+  void Map();
 
   /** remove the block from the world's raytracing data structure */
-  void UnMap(unsigned int layer);
+  void UnMap();
 
   /** draw the block in OpenGL as a solid single color */
   void DrawSolid(bool topview);
@@ -1314,9 +1322,13 @@ private:
   Bounds global_z; ///< z extent in global coordinates.
 
   /** record the cells into which this block has been rendered so we
-can remove them very quickly. One vector for each of the two
-bitmap layers.*/
-  std::vector<Cell *> rendered_cells[2];
+can remove them very quickly.*/
+  std::vector<Cell *> rendered_cells;
+
+  /** Transform a block's local polygon into world coordinates, filling pts and
+      the global z extent. Static so it can read any Block's private geometry;
+      shared by the polygon-level (geometric) collision and touching tests. */
+  static void WorldPoly(const Block *b, std::vector<point_t> &pts, double &zmin, double &zmax);
 
   void DrawTop();
   void DrawSides();
@@ -1347,10 +1359,10 @@ private:
 with a block in this group, or NULL, if none are detected. */
   Model *TestCollision();
 
-  /** Renders all blocks into the bitmap at the indicated layer.*/
-  void Map(unsigned int layer);
-  /** Removes all blocks from the bitmap at the indicated layer.*/
-  void UnMap(unsigned int layer);
+  /** Renders all blocks into the occupancy grid.*/
+  void Map();
+  /** Removes all blocks from the occupancy grid.*/
+  void UnMap();
 
   /** Interpret the bitmap file as a set of rectangles and add them
 as blocks to this group.*/
@@ -2104,30 +2116,18 @@ collision with, or NULL if no collision exists.  Recursively
 calls TestCollision() on all descendents. */
   Model *TestCollision();
 
-  void Map(unsigned int layer);
+  /** render this model's blocks into the occupancy grid */
+  void Map();
 
-  /** Call Map on all layers */
-  inline void Map()
-  {
-    Map(0);
-    Map(1);
-  }
+  /** remove this model's blocks from the occupancy grid */
+  void UnMap();
 
-  void UnMap(unsigned int layer);
-
-  /** Call UnMap on all layers */
-  inline void UnMap()
-  {
-    UnMap(0);
-    UnMap(1);
-  }
-
-  void MapWithChildren(unsigned int layer);
-  void UnMapWithChildren(unsigned int layer);
+  void MapWithChildren();
+  void UnMapWithChildren();
 
   /// Find the root model, and map/unmap the whole tree.
-  void MapFromRoot(unsigned int layer);
-  void UnMapFromRoot(unsigned int layer);
+  void MapFromRoot();
+  void UnMapFromRoot();
 
   /** raytraces a single ray from the point and heading identified by
 pose, in local coords */

@@ -547,10 +547,8 @@ void ModelPosition::Move(void)
   pose = newpose; // do the move provisionally - we might undo it below
   InvalidateGlobalPose(); // local pose changed; descendants too
 
-  const unsigned int layer(world->UpdateCount() % 2);
-  // @todo th
-  UnMapWithChildren(layer); // remove from all blocks
-  MapWithChildren(layer); // render into new blocks
+  UnMapWithChildren(); // remove from all blocks
+  MapWithChildren(); // render into new blocks
 
   if (TestCollision()) // crunch!
   {
@@ -558,8 +556,8 @@ void ModelPosition::Move(void)
     // this is expensive, but it happens _very_ rarely for most people
     pose = startpose;
     InvalidateGlobalPose(); // pose reverted; cache stale again
-    UnMapWithChildren(layer);
-    MapWithChildren(layer);
+    UnMapWithChildren();
+    MapWithChildren();
 
     SetStall(true);
   } else {

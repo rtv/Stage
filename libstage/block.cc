@@ -6,6 +6,56 @@ using std::vector;
 
 static void canonicalize_winding(vector<point_t> &pts);
 
+namespace {
+// One block's polygon in world coords, with its global z extent. Used by the
+// exact (polygon-level) narrow phase of collision detection — the occupancy
+// grid is only the broadphase that nominates candidates sharing a cell.
+struct WPoly {
+  std::vector<point_t> pts;
+  double zmin, zmax;
+};
+
+// Do open segments AB and CD properly cross? (Collinear/endpoint-touching is
+// measure-zero and not a real area overlap; the containment test below covers
+// the case where one polygon pokes into another without an edge crossing.)
+inline bool segs_cross(const point_t &a, const point_t &b, const point_t &c, const point_t &d)
+{
+  auto cross = [](const point_t &o, const point_t &p, const point_t &q) {
+    return (p.x - o.x) * (q.y - o.y) - (p.y - o.y) * (q.x - o.x);
+  };
+  const double d1(cross(c, d, a)), d2(cross(c, d, b));
+  const double d3(cross(a, b, c)), d4(cross(a, b, d));
+  return ((d1 > 0) != (d2 > 0)) && ((d3 > 0) != (d4 > 0));
+}
+
+// Ray-cast point-in-polygon.
+inline bool pt_in_poly(const point_t &p, const std::vector<point_t> &poly)
+{
+  bool in(false);
+  const size_t n(poly.size());
+  for (size_t i = 0, j = n - 1; i < n; j = i++) {
+    const point_t &a(poly[i]), &b(poly[j]);
+    if (((a.y > p.y) != (b.y > p.y)) && (p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x))
+      in = !in;
+  }
+  return in;
+}
+
+// Two polygons overlap iff their z extents overlap AND (some edges cross OR one
+// contains a vertex of the other). Handles convex and non-convex blocks.
+inline bool polys_overlap(const WPoly &A, const WPoly &B)
+{
+  if (A.zmax < B.zmin || A.zmin > B.zmax)
+    return false;
+  const size_t na(A.pts.size()), nb(B.pts.size());
+  for (size_t i = 0; i < na; ++i)
+    for (size_t j = 0; j < nb; ++j)
+      if (segs_cross(A.pts[i], A.pts[(i + 1) % na], B.pts[j], B.pts[(j + 1) % nb]))
+        return true;
+  return pt_in_poly(A.pts[0], B.pts) || pt_in_poly(B.pts[0], A.pts);
+}
+} // namespace
+
 /** Create a new block. A model's body is a list of these
     blocks. The point data is copied, so pts can safely be freed
     after calling this.*/
@@ -29,8 +79,7 @@ Block::Block(BlockGroup *group, Worldfile *wf, int entity)
 
 Block::~Block()
 {
-  UnMap(0);
-  UnMap(1);
+  UnMap();
 }
 
 void Block::Translate(double x, double y)
@@ -115,62 +164,87 @@ void Block::SetZ(double min, double max)
 
 void Block::AppendTouchingModels(std::set<Model *, ModelIdLess> &touchers)
 {
-  unsigned int layer = group->mod.world->updates % 2;
+  // this block's polygon in world coords (built once)
+  WPoly self;
+  WorldPoly(this, self.pts, self.zmin, self.zmax);
 
-  // for every cell we are rendered into
-  for (Cell *cell : rendered_cells[layer])
-    // for every block rendered into that cell
-    for (Block *block : cell->GetBlocks(layer)) {
-      if (!group->mod.IsRelated(&block->group->mod))
-        touchers.insert(&block->group->mod);
+  WPoly other;
+
+  // Cell-sharing is only the BROADPHASE; the actual touch is an exact
+  // polygon-polygon overlap (incl. z extent), so a coarse grid does not report
+  // models that share a big cell but don't physically touch.
+  for (Cell *cell : rendered_cells)
+    for (Block *block : cell->GetBlocks()) {
+      Model *testmod(&block->group->mod);
+      if (group->mod.IsRelated(testmod) || touchers.count(testmod))
+        continue;
+      WorldPoly(block, other.pts, other.zmin, other.zmax);
+      if (polys_overlap(self, other))
+        touchers.insert(testmod);
     }
+}
+
+void Block::WorldPoly(const Block *b, std::vector<point_t> &pts, double &zmin, double &zmax)
+{
+  const Model &m(b->group->mod);
+  const Pose gp(m.GetGlobalPose() + m.geom.pose);
+  const double cg(cos(gp.a)), sg(sin(gp.a));
+  const size_t n(b->pts.size());
+  pts.resize(n);
+  for (size_t i = 0; i < n; ++i) {
+    pts[i].x = gp.x + b->pts[i].x * cg - b->pts[i].y * sg;
+    pts[i].y = gp.y + b->pts[i].x * sg + b->pts[i].y * cg;
+  }
+  zmin = b->global_z.min;
+  zmax = b->global_z.max;
 }
 
 Model *Block::TestCollision()
 {
-  // printf( "model %s block %p test collision...\n", mod->Token(), this );
+  if (!group->mod.vis.obstacle_return)
+    return NULL;
 
-  // find the set of cells we would render into given the current global pose
-  // GenerateCandidateCells();
+  if (global_z.min < 0)
+    return group->mod.world->GetGround();
 
-  if (group->mod.vis.obstacle_return) {
-    if (global_z.min < 0)
-      return group->mod.world->GetGround();
+  // this block's polygon in world coords (built once)
+  WPoly self;
+  WorldPoly(this, self.pts, self.zmin, self.zmax);
 
-    unsigned int layer = group->mod.world->updates % 2;
+  WPoly other;
+  Model *hit(NULL);
 
-    // for every cell we may be rendered into
-    for (Cell *cell : rendered_cells[layer]) {
-      // for every block rendered into that cell
-      for (Block *testblock : cell->GetBlocks(layer)) {
-        Model *testmod = &testblock->group->mod;
+  // The occupancy grid is only the BROADPHASE: a candidate must share a cell
+  // with us. The actual collision is an exact polygon-polygon overlap test, so
+  // a coarse grid does not produce false collisions (two robots in the same
+  // big cell whose bodies don't actually touch).
+  for (Cell *cell : rendered_cells) {
+    for (Block *testblock : cell->GetBlocks()) {
+      Model *testmod(&testblock->group->mod);
 
-        // printf( "   testing block %p of model %s\n", testblock,
-        // testmod->Token() );
-
-        // if the tested model is an obstacle and it's not attached to this
-        // model
-        if ((testmod != &group->mod) && testmod->vis.obstacle_return
-            && (!group->mod.IsRelated(testmod)) &&
-            // also must intersect in the Z range
-            testblock->global_z.min <= global_z.max && testblock->global_z.max >= global_z.min) {
-          // puts( "HIT");
-          return testmod; // bail immediately with the bad news
+      if ((testmod != &group->mod) && testmod->vis.obstacle_return
+          && (!group->mod.IsRelated(testmod))
+          // quick z-extent reject before building the candidate polygon
+          && testblock->global_z.min <= global_z.max && testblock->global_z.max >= global_z.min) {
+        WorldPoly(testblock, other.pts, other.zmin, other.zmax);
+        if (polys_overlap(self, other)) {
+          hit = testmod;
+          break;
         }
       }
     }
+    if (hit)
+      break;
   }
 
-  // printf( "model %s block %p collision done. no hits.\n", mod->Token(), this
-  // );
-  return NULL; // no hit
+  return hit;
 }
 
-void Block::Map(unsigned int layer)
+void Block::Map()
 {
   // calculate the global pixel coords of the block vertices
   // and render this block's polygon into the world
-  group->mod.world->MapPoly(group->mod.LocalToPixels(pts), this, layer);
+  group->mod.world->MapPoly(group->mod.LocalToPixels(pts), this);
 
   // update the block's absolute z bounds at this rendering
   Pose gpose(group->mod.GetGlobalPose());
@@ -179,12 +253,12 @@ void Block::Map(unsigned int layer)
   global_z.max = local_z.max + gpose.z;
 }
 
-void Block::UnMap(unsigned int layer)
+void Block::UnMap()
 {
-  for (Cell *cell : rendered_cells[layer])
-    cell->RemoveBlock(this, layer);
+  for (Cell *cell : rendered_cells)
+    cell->RemoveBlock(this);
 
-  rendered_cells[layer].clear();
+  rendered_cells.clear();
 }
 
 void swap(int &a, int &b)

@@ -1,0 +1,83 @@
+# micro.world — tiny, hand-checkable scene for validating the analytic
+# (geometric) raytracer against the occupancy-grid raytracer.
+#
+# Run the shadow comparison with:
+#   stage -g -s 0 -q 2 -t 1 --compare-raytrace worlds/micro.world
+#
+# The scene mixes axis-aligned and rotated static geometry (worst-case
+# rasterization error is on angled edges), an elevated box that the laser
+# plane must pass under (exercises the z-test), and three wandering robots
+# that sense each other and the walls (exercises moving-object geometry).
+
+include "../pioneer.inc"
+include "../sick.inc"
+include "../map.inc"
+
+resolution 0.02      # 2 cm cells; analytic-vs-grid delta should be ~1 cell
+quit_time 10
+speedup 0
+threads 1            # deterministic; comparison is order-independent anyway
+
+window
+(
+  size [ 700 700 ]
+  scale 40
+  show_data 1
+)
+
+# --- static obstacles with known geometry ---
+# A plain model with a size renders a default rectangular block on the floor
+# with local z-extent [0, size.z]. obstacle_return blocks collisions;
+# ranger_return makes it visible to the laser (the predicate the raytracer
+# applies, ranger_match, keys off ranger_return — same for both raytracers).
+define obox model ( color "gray50" obstacle_return 1 ranger_return 1 )
+
+# 12 x 12 m arena from four THICK (0.3 m = 15-cell) walls. We deliberately do
+# NOT use floorplan `boundary 1`: that builds epsilon=0.01 m walls (half a cell
+# at resolution 0.02), which the grid rasterizer leaks — oblique rays slip
+# through, so the grid would disagree with the (correct) analytic raytrace and
+# muddy the validation. Thick walls keep the grid trustworthy as a reference.
+obox ( name "wall_b" pose [ 0 -6 0 0 ] size [ 12.3 0.3 0.8 ] )
+obox ( name "wall_t" pose [ 0  6 0 0 ] size [ 12.3 0.3 0.8 ] )
+obox ( name "wall_l" pose [ -6 0 0 0 ] size [ 0.3 12.3 0.8 ] )
+obox ( name "wall_r" pose [  6 0 0 0 ] size [ 0.3 12.3 0.8 ] )
+
+# axis-aligned box; near face at x = 2.5 m from the origin.
+obox ( name "box_axis" pose [ 3   0   0   0  ] size [ 1.0 1.0 0.5 ] )
+
+# rotated boxes: angled edges are where rasterization and analytic diverge most.
+obox ( name "box_45"   pose [ 0   3   0   45 ] size [ 1.0 1.0 0.5 ] )
+obox ( name "box_30"   pose [ -3 -2   0   30 ] size [ 1.5 0.6 0.5 ] )
+
+# elevated box: lifted to z in roughly [0.5, 1.1], well above the ~0.1 m laser
+# plane. BOTH raytracers must skip it via the z-test; if analytic disagrees
+# here, the z path is wrong.
+obox ( name "box_high" pose [ -3  3   0.5 0  ] size [ 1.0 1.0 0.6 ] )
+
+# --- moving robots: sense each other, the walls, and the boxes ---
+pioneer2dx
+(
+  name "r0"
+  pose [ -4 -4 0 30 ]
+  sicklaser( pose [ 0 0 0 0 ] )
+  ctrl "wander"
+  localization "gps"
+)
+
+pioneer2dx
+(
+  name "r1"
+  pose [ 4 -4 0 120 ]
+  sicklaser( pose [ 0 0 0 0 ] )
+  ctrl "wander"
+  localization "gps"
+)
+
+pioneer2dx
+(
+  name "r2"
+  pose [ 0 -4 0 90 ]
+  sicklaser( pose [ 0 0 0 0 ] )
+  ctrl "wander"
+  localization "gps"
+)

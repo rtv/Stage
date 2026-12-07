@@ -682,11 +682,9 @@ bool World::Update()
 
   // Update the position of all position models based on their velocity,
   // single-threaded and BEFORE any sensing. Move re-renders moving models
-  // into the occupancy grid. Although Move writes one grid layer while
-  // sensors read the other, the Region block counts and cell storage are
-  // shared by both layers (Region::RemoveBlock frees a region's cells when
-  // it empties), so moving concurrently with worker-thread sensing raced
-  // and crashed in World::Raytrace.
+  // into the occupancy grid, so doing it before sensing (rather than
+  // concurrently with worker sensing as before) means nothing writes the
+  // grid while it is being read — which lets the grid be single-buffered.
   for (ModelPosition *mp : active_velocity)
     mp->Move();
 
@@ -828,6 +826,50 @@ RaytraceResult World::Raytrace(const Ray &r)
   return Raytrace(r, sin(r.origin.a), cos(r.origin.a));
 }
 
+void World::RayBlockPoly(const Block *b, const Ray &r, double dx, double dy, double &best_t,
+                         RaytraceResult &result)
+{
+  // global transform of the block's model (same frame MapPoly rendered into:
+  // GetGlobalPose() + geom.pose, points rotated by the model's heading).
+  Model *m(&b->group->mod);
+  const Pose gp(m->GetGlobalPose() + m->geom.pose);
+  const double cg(cos(gp.a)), sg(sin(gp.a));
+  const double ox(r.origin.x), oy(r.origin.y);
+
+  const std::vector<point_t> &pts(b->pts);
+  const size_t np(pts.size());
+  if (np < 2)
+    return;
+
+  // walk the closed polygon edge by edge (pts[np-1] -> pts[0] closes it,
+  // matching MapPoly's (i+1)%n edge wrap)
+  double pxp(gp.x + pts[np - 1].x * cg - pts[np - 1].y * sg);
+  double pyp(gp.y + pts[np - 1].x * sg + pts[np - 1].y * cg);
+  for (size_t pi = 0; pi < np; ++pi) {
+    const double px(gp.x + pts[pi].x * cg - pts[pi].y * sg);
+    const double py(gp.y + pts[pi].x * sg + pts[pi].y * cg);
+
+    // intersect ray (O + t*D) with segment (Pprev + u*E), E = cur - prev.
+    // D is a unit vector, so t is the range in metres.
+    const double ex(px - pxp), ey(py - pyp);
+    const double denom(dx * ey - dy * ex);
+    if (denom != 0.0) {
+      const double wx(pxp - ox), wy(pyp - oy);
+      const double t((wx * ey - wy * ex) / denom);
+      const double u((wx * dy - wy * dx) / denom);
+      if (t >= 0.0 && t <= best_t && u >= 0.0 && u <= 1.0) {
+        best_t = t;
+        result.range = t;
+        result.mod = m;
+        result.color = m->GetColor();
+        result.pose = r.origin;
+      }
+    }
+    pxp = px;
+    pyp = py;
+  }
+}
+
 RaytraceResult World::Raytrace(const Ray &r, double sina, double cosa)
 {
   // Axis-aligned rays (sina == 0 or cosa == 0) work without a guard
@@ -840,6 +882,20 @@ RaytraceResult World::Raytrace(const Ray &r, double sina, double cosa)
 
   // initialize result for return
   RaytraceResult result(r.origin, NULL, Color(), r.range);
+
+  // nearest polygon-edge hit so far, in metres. Cells now only nominate
+  // candidate blocks; the actual range comes from ray-vs-polygon intersection
+  // (RayBlockPoly), so a coarse grid no longer costs range accuracy.
+  double best_t(r.range);
+  bool have_hit(false);
+
+  // per-ray mailbox: blocks already tested this ray. A block spans several
+  // coarse cells, so the ray can re-enter it; we intersect its polygon at most
+  // once. thread_local because worker threads raytrace concurrently — a shared
+  // mailbox could wrongly skip a block and miss the nearest hit. Cleared per
+  // ray; retains capacity across calls.
+  static thread_local std::vector<const Block *> rt_tested;
+  rt_tested.clear();
 
   // our global position in (floating point) cell coordinates
   double globx(r.origin.x * ppm);
@@ -877,8 +933,6 @@ RaytraceResult World::Raytrace(const Ray &r, double sina, double cosa)
   const double xjumpdist(fabs(xjumpx) + fabs(xjumpy));
   const double yjumpdist(fabs(yjumpx) + fabs(yjumpy));
 
-  const unsigned int layer((updates + 1) % 2);
-
   // these are updated as we go along the ray
   double xcrossx(0), xcrossy(0);
   double ycrossx(0), ycrossy(0);
@@ -900,6 +954,14 @@ RaytraceResult World::Raytrace(const Ray &r, double sina, double cosa)
 
   while (n > 0) // while we are still not at the ray end
   {
+    // stop skipping empty regions once we are already past the nearest hit
+    if (have_hit) {
+      const double entry(ax > ay ? fabs((globx - startx) / cosa)
+                                 : fabs((globy - starty) / sina));
+      if (entry > best_t * ppm)
+        return result;
+    }
+
     const int32_t sr_x(GETSREG(globx));
     const int32_t sr_y(GETSREG(globy));
     SuperRegion *sr;
@@ -931,7 +993,17 @@ RaytraceResult World::Raytrace(const Ray &r, double sina, double cosa)
       // while within the bounds of this region and while some ray remains
       // we'll tweak the cell pointer directly to move around quickly
       while ((cx >= 0) && (cx < REGIONWIDTH) && (cy >= 0) && (cy < REGIONWIDTH) && n > 0) {
-        for (Block *block : c->blocks[layer]) {
+        // early terminate: cells are visited in increasing range order, so once
+        // this cell's entry range exceeds the nearest polygon hit, no closer hit
+        // can remain. Guarded by have_hit so the pre-hit fast path pays nothing.
+        if (have_hit) {
+          const double entry(ax > ay ? fabs((globx - startx) / cosa)
+                                     : fabs((globy - starty) / sina));
+          if (entry > best_t * ppm)
+            return result;
+        }
+
+        for (Block *block : c->blocks) {
           assert(block);
 
           // skip if not in the right z range
@@ -939,19 +1011,26 @@ RaytraceResult World::Raytrace(const Ray &r, double sina, double cosa)
             continue;
 
           // test the predicate we were passed
-          if ((*r.func)(&block->group->mod, r.mod, r.arg)) {
-            // a hit!
-            result.pose = r.origin;
-            result.mod = &block->group->mod;
-            result.color = result.mod->GetColor();
+          if (!(*r.func)(&block->group->mod, r.mod, r.arg))
+            continue;
 
-            if (ax > ay) // faster than the equivalent hypot() call
-              result.range = fabs((globx - startx) / cosa) / ppm;
-            else
-              result.range = fabs((globy - starty) / sina) / ppm;
+          // mailbox dedup: skip blocks already intersected this ray
+          bool seen(false);
+          for (const Block *tb : rt_tested)
+            if (tb == block) {
+              seen = true;
+              break;
+            }
+          if (seen)
+            continue;
+          rt_tested.push_back(block);
 
-            return result;
-          }
+          // exact range: intersect the ray against this block's polygon edges
+          // rather than treating cell occupancy as a hit. Nearest hit wins; we
+          // keep walking instead of returning, because a nearer polygon may lie
+          // in a later cell we have not reached yet.
+          RayBlockPoly(block, r, cosa, sina, best_t, result);
+          have_hit = (result.mod != NULL);
         }
 
         // increment our cell in the correct direction
@@ -1079,7 +1158,7 @@ void World::Reload(void)
 }
 
 // add a block to each cell described by a polygon in world coordinates
-void World::MapPoly(const std::vector<point_int_t> &pts, Block *block, unsigned int layer)
+void World::MapPoly(const std::vector<point_int_t> &pts, Block *block)
 {
   const size_t pt_count(pts.size());
 
@@ -1104,6 +1183,21 @@ void World::MapPoly(const std::vector<point_int_t> &pts, Block *block, unsigned 
     int32_t globx(start.x);
     int32_t globy(start.y);
 
+    if (n == 0) {
+      // Sub-cell edge: both endpoints land in the same cell, so the `while (n)`
+      // walk below stamps nothing. A polygon smaller than a cell (e.g. a 0.44m
+      // pioneer on 1m cells) would then render into ZERO cells — invisible to
+      // the occupancy grid AND the raytrace, depending on where it falls
+      // relative to cell boundaries. Stamp the single cell explicitly.
+      // Duplicate stamps from a polygon's several collapsed edges are balanced
+      // by RemoveBlock, exactly like shared-cell edges in the n>0 path.
+      GetSuperRegionCreate(point_int_t(GETSREG(globx), GETSREG(globy)))
+          ->GetRegion(GETREG(globx), GETREG(globy))
+          ->GetCell(GETCELL(globx), GETCELL(globy))
+          ->AddBlock(block);
+      continue;
+    }
+
     while (n) {
       Region *reg(GetSuperRegionCreate(point_int_t(GETSREG(globx), GETSREG(globy)))
                       ->GetRegion(GETREG(globx), GETREG(globy)));
@@ -1123,11 +1217,7 @@ void World::MapPoly(const std::vector<point_int_t> &pts, Block *block, unsigned 
       while ((cx >= 0) && (cx < REGIONWIDTH) && (cy >= 0) && (cy < REGIONWIDTH) && n > 0) {
 	assert( c != NULL );
 	
-        // if the block is not already rendered in the cell
-        // if( find (block->rendered_cells[layer].begin(),
-        // block->rendered_cells[layer].end(), c )
-        // == block->rendered_cells[layer].end() )
-        c->AddBlock(block, layer);
+        c->AddBlock(block);
 
         // compute the next cell index inside the region 
         if (exy < 0) {

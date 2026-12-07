@@ -1,0 +1,49 @@
+# minimal world to exercise Block::AppendTouchingModels (charger power transfer)
+# a robot's charging_bump is placed physically on top of a charge_station.
+
+include "../pioneer.inc"
+include "../map.inc"
+include "../sick.inc"
+
+quit_time 2
+resolution 0.02
+threads 1
+show_clock 0
+
+floorplan( size [10 10 1] bitmap "../bitmaps/cave_filled.png" )
+
+define charging_bump model
+(
+  pose [0.240 0 -0.100 0 ]
+  size [0.120 0.050 0.100]
+  take_watts 2000.0
+  color "orange"
+  obstacle_return 0
+)
+
+define charge_station model
+(
+  size [ 0.100 0.300 0.100 ]
+  color "purple"
+  model( color "purple" size [0.100 0.050 0.250] pose [ 0 0.100 0 0 ] )
+  model( color "purple" size [0.100 0.050 0.250] pose [ 0 -0.100 0 0 ] )
+  model(
+    pose [ 0.010 0 0 0 ]
+    color "yellow"
+    size [ 0.050 0.200 0.100 ]
+    joules -1
+    give_watts 2000
+    fiducial_return 2
+    alwayson 1
+  )
+)
+
+# charge station at origin
+charge_station( pose [ 0 0 0 0 ] )
+
+# robot placed so its bump (0.240 ahead) lands on the charge station at origin
+define autorob pioneer2dx
+(
+  charging_bump( )
+)
+autorob( pose [ -0.240 0 0 0 ] color "red" )

@@ -502,10 +502,8 @@ void WorldGui::DrawOccupancy() const
 
 void WorldGui::DrawVoxels() const
 {
-  unsigned int layer(updates % 2);
-
   for (auto &kv : superregions)
-    kv.second->DrawVoxels(layer);
+    kv.second->DrawVoxels();
 }
 
 void WorldGui::windowCb(Fl_Widget *, WorldGui *wg)

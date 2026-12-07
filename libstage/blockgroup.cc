@@ -111,22 +111,16 @@ void BlockGroup::CalcSize()
   }
 }
 
-void BlockGroup::Map(unsigned int layer)
+void BlockGroup::Map()
 {
-  //static size_t count = 0;
- //printf( "BlockGroup::Map %lu (%lu)\n", ++count, blocks.size() );
-    
   for (Block &blk : blocks)
-      blk.Map(layer);
+    blk.Map();
 }
 
-void BlockGroup::UnMap(unsigned int layer)
+void BlockGroup::UnMap()
 {
-  //static size_t count = 0;
-  //printf( "BlockGroup::UnMap %lu (%lu)\n", ++count, blocks.size() );
-  
   for (Block &blk : blocks)
-    blk.UnMap(layer);
+    blk.UnMap();
 
 
 }

@@ -44,21 +44,19 @@ class Cell {
   friend class World;
 
 private:
-  std::vector<Block *> blocks[2];
+  std::vector<Block *> blocks;
 
 public:
   Cell() : blocks(), region(NULL)
   {
     // prevent frequent memory allocations
-    blocks[0].reserve(8);
-    blocks[1].reserve(8);
-    /* nothing to do */
+    blocks.reserve(8);
   }
 
-  void RemoveBlock(Block *b, unsigned int index);
-  void AddBlock(Block *b, unsigned int index);
+  void RemoveBlock(Block *b);
+  void AddBlock(Block *b);
 
-  inline const std::vector<Block *> &GetBlocks(unsigned int index) { return blocks[index]; }
+  inline const std::vector<Block *> &GetBlocks() { return blocks; }
   Region *region;
 }; // class Cell
 
@@ -108,7 +106,7 @@ public:
 
   inline Region *GetRegion(int32_t x, int32_t y) { return (&regions[x + y * SUPERREGIONWIDTH]); }
   void DrawOccupancy(void) const;
-  void DrawVoxels(unsigned int layer) const;
+  void DrawVoxels() const;
 
   inline void AddBlock();
   inline void RemoveBlock();
