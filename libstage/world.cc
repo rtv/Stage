@@ -1177,10 +1177,13 @@ SuperRegion *World::AddSuperRegion(const point_int_t &sup)
   SuperRegion *sr(CreateSuperRegion(sup));
 
   // set the lower left corner of the new superregion
-  Extend(point3_t((sup.x << SRBITS) / ppm, (sup.y << SRBITS) / ppm, 0));
+  // (multiply, not <<: superregion coordinates can be negative, and
+  // left-shifting a negative int is undefined before C++20)
+  const double srsize(1 << SRBITS);
+  Extend(point3_t(sup.x * srsize / ppm, sup.y * srsize / ppm, 0));
 
   // top right corner of the new superregion
-  Extend(point3_t(((sup.x + 1) << SRBITS) / ppm, ((sup.y + 1) << SRBITS) / ppm, 0));
+  Extend(point3_t((sup.x + 1) * srsize / ppm, (sup.y + 1) * srsize / ppm, 0));
   return sr;
 }
 
