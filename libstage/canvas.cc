@@ -53,7 +53,8 @@ void Canvas::TimerCallback(Canvas *c)
 Canvas::Canvas(WorldGui *world, int x, int y, int width, int height)
     : Fl_Gl_Window(x, y, width, height), colorstack(), models_sorted(), current_camera(NULL),
       camera(), perspective_camera(), dirty_buffer(false), wf(NULL), startx(-1), starty(-1),
-      selected_models(), last_selection(NULL), interval(40), // msec between redraws
+      selectedModel(false), clicked_empty_space(false), empty_space_startx(-1),
+      empty_space_starty(-1), selected_models(), last_selection(NULL), interval(40), // msec between redraws
       // initialize Option objects
       //  showBlinken( "Blinkenlights", "show_blinkenlights", "", true, world ),
       showBBoxes("Debug/Bounding boxes", "show_boundingboxes", "^b", false, world),

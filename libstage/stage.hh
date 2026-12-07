@@ -2018,7 +2018,7 @@ allow parallel Updates(). */
 //   unsigned int trail_length;
 
   /** Number of world updates between trail records. */
-  uint64_t trail_interval;
+  uint64_t trail_interval = 10; // (the dummy Model() didn't set it)
 
   /** Record the current pose in our trail. Delete the trail head if it is full. */
   void UpdateTrail();
