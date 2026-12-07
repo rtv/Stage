@@ -1470,6 +1470,14 @@ const char *Worldfile::GetPropertyValue(CProperty *property, int index)
 {
   assert(property);
   property->used = true;
+  // A property can have fewer values than asked for, e.g. "pose [ ]";
+  // indexing past them was undefined behaviour (usually a crash).
+  if (index < 0 || index >= (int)property->values.size()) {
+    PRINT_ERR4("%s:%d : property '%s' has no value %d", this->filename.c_str(), property->line,
+               property->name.c_str(), index);
+    read_errors++;
+    return NULL;
+  }
   return GetTokenValue(property->values[index]);
 }
 
@@ -1499,7 +1507,8 @@ const std::string Worldfile::ReadString(int entity, const char *name, const std:
   CProperty *property = GetProperty(entity, name);
   if (property == NULL)
     return value;
-  return GetPropertyValue(property, 0);
+  const char *text = GetPropertyValue(property, 0);
+  return text ? std::string(text) : value; // no value: already reported
 }
 
 ///////////////////////////////////////////////////////////////////////////
@@ -1517,6 +1526,8 @@ void Worldfile::WriteString(int entity, const char *name, const std::string &val
 bool Worldfile::ParseNumber(CProperty *property, int index, bool integer, double &out)
 {
   const char *text = GetPropertyValue(property, index);
+  if (text == NULL) // no such value; already reported
+    return false;
   char *end = NULL;
   const double number = integer ? (double)strtol(text, &end, 10) : strtod(text, &end);
 
@@ -1593,6 +1604,8 @@ const char *Worldfile::ReadFilename(int entity, const char *name, const char *va
   if (property == NULL)
     return value;
   const char *filename = GetPropertyValue(property, 0);
+  if (filename == NULL) // no value; already reported
+    return value;
 
   if (filename[0] == '/' || filename[0] == '~')
     return filename;

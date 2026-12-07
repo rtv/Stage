@@ -104,6 +104,21 @@ static void test_non_numeric_values()
   CHECK(wf.ReadErrorCount() == 3);
 }
 
+// A property given an empty tuple has no value; reading it as a single
+// value used to index an empty vector (undefined behaviour; found by the
+// fuzzer). It is an error, and the read returns the default.
+static void test_empty_value()
+{
+  Worldfile wf;
+  CHECK(load(wf, "speed [ ]\nname [ ]\nmap [ ]\n"));
+  CHECK(wf.ReadFloat(0, "speed", 7) == 7);
+  CHECK(wf.ReadErrorCount() == 1);
+  CHECK(wf.ReadString(0, "name", "dflt") == "dflt");
+  CHECK(wf.ReadErrorCount() == 2);
+  CHECK(strcmp(wf.ReadFilename(0, "map", "none"), "none") == 0);
+  CHECK(wf.ReadErrorCount() == 3);
+}
+
 int main(int argc, char **argv)
 {
   const std::map<std::string, void (*)()> tests = {
@@ -111,6 +126,7 @@ int main(int argc, char **argv)
     { "property_lookup_per_file", test_property_lookup_per_file },
     { "tuple_too_short", test_tuple_too_short },
     { "non_numeric_values", test_non_numeric_values },
+    { "empty_value", test_empty_value },
   };
   if (argc != 2 || !tests.count(argv[1])) {
     fprintf(stderr, "usage: %s <test>; tests:", argv[0]);

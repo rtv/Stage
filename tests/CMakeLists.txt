@@ -23,7 +23,7 @@ ENDFOREACH( world )
 ADD_EXECUTABLE( worldfile_unit worldfile/worldfile_unit.cc )
 TARGET_LINK_LIBRARIES( worldfile_unit stage )
 FOREACH( test stagepath_unchanged property_lookup_per_file tuple_too_short
-                non_numeric_values )
+                non_numeric_values empty_value )
   ADD_TEST( NAME worldfile_unit/${test} COMMAND worldfile_unit ${test} )
   SET_TESTS_PROPERTIES( worldfile_unit/${test} PROPERTIES TIMEOUT 30 )
 ENDFOREACH( test )
