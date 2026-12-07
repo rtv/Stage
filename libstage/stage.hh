@@ -55,6 +55,7 @@
 #include <unordered_map>
 #include <queue>
 #include <set>
+#include <deque>
 #include <vector>
 
 // FLTK Gui includes
@@ -1266,6 +1267,12 @@ blocks. The point data is copied, so pts can safely be freed
 after constructing the block.*/
   Block(BlockGroup *group, const std::vector<point_t> &pts, const Bounds &zrange);
 
+  /** Blocks can't be copied: the occupancy grid stores mapped blocks'
+      addresses, and the destructor unmaps. A copy of a mapped block would
+      leave the grid inconsistent. */
+  Block(const Block &) = delete;
+  Block &operator=(const Block &) = delete;
+
   /** A from-file  constructor */
   Block(BlockGroup *group, Worldfile *wf, int entity);
 
@@ -1336,14 +1343,19 @@ class BlockGroup {
   friend class SuperRegion;
 
 private:
-  std::vector<Block> blocks; ///< Contains the blocks in this group.
+  /** The blocks in this group. A deque, not a vector: a mapped block's
+      address is stored in the occupancy grid cells (and the gripper keeps
+      pointers to its paddle blocks), so blocks must never move. A vector
+      copied them when it grew, leaving the grid inconsistent. */
+  std::deque<Block> blocks;
   int displaylist; ///< OpenGL displaylist that renders this blockgroup.
 
 public:
   Model &mod;
 
 private:
-  void AppendBlock(const Block &block);
+  /** Add a block, constructed in place (Blocks can't be copied). */
+  Block &AppendBlock(const std::vector<point_t> &pts, const Bounds &zrange);
 
   void CalcSize();
   void Clear(); /** deletes all blocks from the group */

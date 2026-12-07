@@ -1,0 +1,10 @@
+# "boundary 1" adds blocks to a model that already has a mapped block.
+# Blocks used to be stored in a std::vector, which copied them when it
+# grew, leaving the occupancy grid pointing at destroyed blocks (ASan:
+# container-overflow, then use-after-free). Blocks can no longer be copied;
+# run this under a sanitizer build to check.
+
+resolution 0.02
+model( name "box" size [ 2 2 0.5 ] pose [ 0 0 0 0 ] boundary 1 )
+model( name "other" size [ 0.3 0.3 0.5 ] pose [ 0.5 0.5 0 0 ] )
+position( name "r0" size [ 0.4 0.4 0.4 ] pose [ -0.5 -0.5 0 0 ] )

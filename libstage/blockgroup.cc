@@ -19,9 +19,10 @@ BlockGroup::~BlockGroup()
   Clear();
 }
 
-void BlockGroup::AppendBlock(const Block &block)
+Block &BlockGroup::AppendBlock(const std::vector<point_t> &pts, const Bounds &zrange)
 {
-  blocks.push_back(block);
+  blocks.emplace_back(this, pts, zrange);
+  return blocks.back();
 }
 
 void BlockGroup::Clear()
@@ -287,7 +288,7 @@ void BlockGroup::CallDisplayList()
 
 void BlockGroup::LoadBlock(Worldfile *wf, int entity)
 {
-  AppendBlock(Block(this, wf, entity));
+  blocks.emplace_back(this, wf, entity);
   // CalcSize(); // adjust the blocks so they fit in our bounding box
 }
 
@@ -322,7 +323,7 @@ void BlockGroup::LoadBitmap(const std::string &bitmapfile, Worldfile *wf)
   }
 
   for (const std::vector<point_t> &poly : polys)
-    AppendBlock(Block(this, poly, Bounds(0, 1)));
+    AppendBlock(poly, Bounds(0, 1));
 
   CalcSize();
 
