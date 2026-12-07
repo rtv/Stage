@@ -1410,28 +1410,15 @@ void Worldfile::AddPropertyValue(CProperty *property, int index, int value_token
 // Get an property
 CProperty *Worldfile::GetProperty(int entity, const char *name)
 {
+  // (There used to be a one-entry lookup cache here in function-static
+  // variables, shared by every Worldfile: with two files loaded it could
+  // return the other file's property, and a cached miss went stale when
+  // the property was later added.)
   char key[128];
   snprintf(key, 127, "%d%s", entity, name);
 
-  // printf( "looking up key %s for entity %d name %s\n", key, entity, name );
-
-  static char cache_key[128] = { 0 };
-  static CProperty *cache_property = NULL;
-
-  if (strncmp(key, cache_key, 128) != 0) // different to last time
-  {
-    strncpy(cache_key, key, 128); // remember for next time
-
-    std::map<std::string, CProperty *>::iterator it = properties.find(key);
-    if (it == properties.end()) // not found
-      cache_property = NULL;
-    else
-      cache_property = it->second;
-  }
-  // else
-  // printf( "cache hit with %s\n", cache_key );
-
-  return cache_property;
+  std::map<std::string, CProperty *>::iterator it = properties.find(key);
+  return it == properties.end() ? NULL : it->second;
 }
 
 bool Worldfile::PropertyExists(int section, const char *token)
