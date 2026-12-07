@@ -1491,12 +1491,36 @@ void Worldfile::WriteString(int entity, const char *name, const std::string &val
 
 ///////////////////////////////////////////////////////////////////////////
 // Read an int
+bool Worldfile::ParseNumber(CProperty *property, int index, bool integer, double &out)
+{
+  const char *text = GetPropertyValue(property, index);
+  char *end = NULL;
+  const double number = integer ? (double)strtol(text, &end, 10) : strtod(text, &end);
+
+  if (end == text) { // no number at all: atoi/atof used to read this as 0
+    PRINT_ERR4("%s:%d : property '%s' should be a number, but is \"%s\"",
+               this->filename.c_str(), property->line, property->name.c_str(), text);
+    read_errors++;
+    return false;
+  }
+
+  while (isspace((unsigned char)*end))
+    ++end;
+  if (*end)
+    PRINT_WARN5("%s:%d : property '%s' is \"%s\"; using %g and ignoring the rest",
+                this->filename.c_str(), property->line, property->name.c_str(), text, number);
+
+  out = number;
+  return true;
+}
+
 int Worldfile::ReadInt(int entity, const char *name, int value)
 {
   CProperty *property = GetProperty(entity, name);
   if (property == NULL)
     return value;
-  return atoi(GetPropertyValue(property, 0));
+  double number;
+  return ParseNumber(property, 0, true, number) ? (int)number : value;
 }
 
 ///////////////////////////////////////////////////////////////////////////
@@ -1529,7 +1553,8 @@ double Worldfile::ReadFloat(int entity, const char *name, double value)
   CProperty *property = GetProperty(entity, name);
   if (property == NULL)
     return value;
-  return atof(GetPropertyValue(property, 0));
+  double number;
+  return ParseNumber(property, 0, false, number) ? number : value;
 }
 
 ///////////////////////////////////////////////////////////////////////////
@@ -1620,32 +1645,45 @@ int Worldfile::ReadTuple(const int entity, const char *name, const unsigned int 
   va_list args;
   va_start(args, format);
 
+  // Every output pointer is fetched with va_arg even if its value is bad,
+  // to keep the remaining arguments in step.
   for (unsigned int i = 0; i < count; i++) {
-    const char *val = GetPropertyValue(property, first + i);
+    const int index = first + i;
+    double number;
 
     switch (format[i]) {
-    case 'i': // signed integer
-      *va_arg(args, int *) = atoi(val);
-      break;
+    case 'i': { // signed integer
+      int *out = va_arg(args, int *);
+      if (ParseNumber(property, index, true, number))
+        *out = (int)number;
+    } break;
 
-    case 'u': // unsigned integer
-      *va_arg(args, unsigned int *) = (unsigned int)atoi(val);
-      break;
+    case 'u': { // unsigned integer
+      unsigned int *out = va_arg(args, unsigned int *);
+      if (ParseNumber(property, index, true, number))
+        *out = (unsigned int)(int)number;
+    } break;
 
-    case 'f': // float
-      *va_arg(args, double *) = atof(val);
-      break;
+    case 'f': { // float
+      double *out = va_arg(args, double *);
+      if (ParseNumber(property, index, false, number))
+        *out = number;
+    } break;
 
-    case 'l': // length
-      *va_arg(args, double *) = atof(val) * unit_length;
-      break;
+    case 'l': { // length
+      double *out = va_arg(args, double *);
+      if (ParseNumber(property, index, false, number))
+        *out = number * unit_length;
+    } break;
 
-    case 'a': // angle
-      *va_arg(args, double *) = atof(val) * unit_angle;
-      break;
+    case 'a': { // angle
+      double *out = va_arg(args, double *);
+      if (ParseNumber(property, index, false, number))
+        *out = number * unit_angle;
+    } break;
 
     case 's': // string
-      *va_arg(args, char **) = strdup(val);
+      *va_arg(args, char **) = strdup(GetPropertyValue(property, index));
       break;
 
     default:

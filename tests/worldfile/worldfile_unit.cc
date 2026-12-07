@@ -83,12 +83,34 @@ static void test_tuple_too_short()
   CHECK(wf.ReadErrorCount() == 1);
 }
 
+// A value that isn't a number at all is an error (it used to read as 0:
+// "resolution "abc"" made stage divide by zero and hang). A number with
+// junk after it still reads as the number, with a warning.
+static void test_non_numeric_values()
+{
+  Worldfile wf;
+  CHECK(load(wf, "resolution \"abc\"\nempty \"\"\nspeed \"0.5m\"\ncount 7\n"
+                 "pose [ 1 \"x\" 3 ]\n"));
+  CHECK(wf.ReadFloat(0, "resolution", 0.02) == 0.02); // default, not 0
+  CHECK(wf.ReadErrorCount() == 1);
+  CHECK(wf.ReadInt(0, "empty", 5) == 5);
+  CHECK(wf.ReadErrorCount() == 2);
+  CHECK(wf.ReadFloat(0, "speed", 0) == 0.5); // leading number, warning only
+  CHECK(wf.ReadErrorCount() == 2);
+  CHECK(wf.ReadInt(0, "count", 0) == 7);
+  double a = -1, b = -1, c = -1;
+  wf.ReadTuple(0, "pose", 0, 3, "fff", &a, &b, &c);
+  CHECK(a == 1 && b == -1 && c == 3); // the bad value is left unchanged
+  CHECK(wf.ReadErrorCount() == 3);
+}
+
 int main(int argc, char **argv)
 {
   const std::map<std::string, void (*)()> tests = {
     { "stagepath_unchanged", test_stagepath_unchanged },
     { "property_lookup_per_file", test_property_lookup_per_file },
     { "tuple_too_short", test_tuple_too_short },
+    { "non_numeric_values", test_non_numeric_values },
   };
   if (argc != 2 || !tests.count(argv[1])) {
     fprintf(stderr, "usage: %s <test>; tests:", argv[0]);

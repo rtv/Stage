@@ -103,6 +103,13 @@ public:
 private:
   int read_errors = 0;
 
+  /** Read value [index] of a property as a number (an int if integer is
+      true, else a double) into out. A value with no number at all is
+      reported, counted in read_errors, and returns false, leaving out
+      unchanged. A number followed by other text uses the number, as atof
+      and atoi do, with a warning. */
+  bool ParseNumber(CProperty *property, int index, bool integer, double &out);
+
 public:
   bool Load(std::istream &world_content, const std::string &filename = std::string());
 
