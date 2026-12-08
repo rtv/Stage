@@ -55,6 +55,7 @@
 #include <unordered_map>
 #include <queue>
 #include <set>
+#include <array>
 #include <deque>
 #include <vector>
 
@@ -949,7 +950,7 @@ protected:
       powerpack_list; ///< List of all the powerpacks attached to models in the world
   /** World::quit is set true when this simulation time is reached */
   usec_t quit_time;
-  std::list<float *> ray_list; ///< List of rays traced for debug visualization
+  std::vector<std::array<float, 4> > ray_list; ///< rays traced for debug visualization: x1 y1 x2 y2
   usec_t sim_time; ///< the current sim time in this world in microseconds
   // Hash map: lookup happens inside the raytrace inner loop every time
   // a ray crosses a SuperRegion boundary. Iteration order is unused by
@@ -1671,7 +1672,7 @@ public:
 class StripPlotVis : public Visualizer {
 private:
   // Model* mod;
-  float *data;
+  std::vector<float> data;
   size_t len;
   size_t count;
   // unsigned int index;
@@ -1975,7 +1976,7 @@ initially NULL. */
   /** Visualize the most recent rasterization operation performed by this model */
   class RasterVis : public Visualizer {
   private:
-    uint8_t *data;
+    std::vector<uint8_t> data; // width x height cells, row by row
     unsigned int width, height;
     meters_t cellwidth, cellheight;
     std::vector<point_t> pts;

@@ -867,7 +867,7 @@ void Canvas::renderFrame()
   if (world->ray_list.size() > 0) {
     glDisable(GL_DEPTH_TEST);
     PushColor(0, 0, 0, 0.5);
-    for (float *pts : world->ray_list) {
+    for (const std::array<float, 4> &pts : world->ray_list) {
       glBegin(GL_LINES);
       glVertex2f(pts[0], pts[1]);
       glVertex2f(pts[2], pts[3]);

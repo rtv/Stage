@@ -866,7 +866,7 @@ Model *Model::GetChild(const std::string &modelname) const
 // Raster data visualizer
 //
 Model::RasterVis::RasterVis()
-    : Visualizer("Rasterization", "raster_vis"), data(NULL), width(0), height(0), cellwidth(0),
+    : Visualizer("Rasterization", "raster_vis"), data(), width(0), height(0), cellwidth(0),
       cellheight(0), pts(), subs(0), used(0)
 {
 }
@@ -875,7 +875,7 @@ void Model::RasterVis::Visualize(Model *mod, Camera *cam)
 {
   (void)cam; // avoid warning about unused var
 
-  if (data == NULL)
+  if (data.empty())
     return;
 
   // go into world coordinates
@@ -956,13 +956,9 @@ void Model::RasterVis::Visualize(Model *mod, Camera *cam)
 void Model::RasterVis::SetData(uint8_t *data, const unsigned int width, const unsigned int height,
                                const meters_t cellwidth, const meters_t cellheight)
 {
-  // copy the raster for test visualization
-  if (this->data)
-    delete[] this->data;
-  size_t len = sizeof(uint8_t) * width * height;
-  // printf( "allocating %lu bytes\n", len );
-  this->data = new uint8_t[len];
-  memcpy(this->data, data, len);
+  // copy the raster for test visualization (a vector: the old new[] array
+  // was never freed when the visualizer was destroyed)
+  this->data.assign(data, data + (size_t)width * height);
   this->width = width;
   this->height = height;
   this->cellwidth = cellwidth;

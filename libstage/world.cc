@@ -779,23 +779,14 @@ static pthread_mutex_t s_ray_list_mutex = PTHREAD_MUTEX_INITIALIZER;
 
 void World::RecordRay(double x1, double y1, double x2, double y2)
 {
-  float *drawpts(new float[4]);
-  drawpts[0] = x1;
-  drawpts[1] = y1;
-  drawpts[2] = x2;
-  drawpts[3] = y2;
   pthread_mutex_lock(&s_ray_list_mutex);
-  ray_list.push_back(drawpts);
+  ray_list.push_back({ (float)x1, (float)y1, (float)x2, (float)y2 });
   pthread_mutex_unlock(&s_ray_list_mutex);
 }
 
 void World::ClearRays()
 {
   pthread_mutex_lock(&s_ray_list_mutex);
-  // destroy the C arrays first
-  for (float *pts : ray_list)
-    delete[] pts;
-
   ray_list.clear();
   pthread_mutex_unlock(&s_ray_list_mutex);
 }
