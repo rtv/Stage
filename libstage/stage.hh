@@ -974,8 +974,6 @@ public:
 imlementation does nothing, but can be overridden by
 subclasses. */
   virtual void Redraw(void) {} // does nothing
-  std::vector<point_int_t> rt_cells;
-  std::vector<point_int_t> rt_candidate_cells;
 
   static const int DEFAULT_PPM = 50; //<! default resolution in pixels per meter
 
@@ -1049,7 +1047,6 @@ grid pixels */
   virtual void PopColor() { /* do nothing */}
 
   SuperRegion *CreateSuperRegion(point_int_t origin);
-  void DestroySuperRegion(SuperRegion *sr);
 
   /** trace a ray. */
   RaytraceResult Raytrace(const Ray &ray);

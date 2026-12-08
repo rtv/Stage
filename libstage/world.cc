@@ -183,12 +183,6 @@ SuperRegion *World::CreateSuperRegion(point_int_t origin)
   return sr;
 }
 
-void World::DestroySuperRegion(SuperRegion *sr)
-{
-  superregions.erase(sr->GetOrigin());
-  delete sr;
-}
-
 void World::Run()
 {
   // first check whether there is a single gui world
@@ -994,7 +988,6 @@ RaytraceResult World::Raytrace(const Ray &r, double sina, double cosa)
         }
         --n; // decrement the manhattan distance remaining
 
-        // rt_cells.push_back( point_int_t( globx, globy ));
       }
       // printf( "leaving populated region\n" );
     } else // jump over the empty region
@@ -1053,7 +1046,6 @@ RaytraceResult World::Raytrace(const Ray &r, double sina, double cosa)
         distY -= distX;
         distX = xjumpdist;
 
-        // rt_candidate_cells.push_back( point_int_t( xcrossx, xcrossy ));
       } else // crossing a region boundary up or down
       {
         // move to the X crossing
@@ -1069,10 +1061,8 @@ RaytraceResult World::Raytrace(const Ray &r, double sina, double cosa)
         distX -= distY;
         distY = yjumpdist;
 
-        // rt_candidate_cells.push_back( point_int_t( ycrossx, ycrossy ));
       }
     }
-    // rt_cells.push_back( point_int_t( globx, globy ));
   }
 
   return result;
