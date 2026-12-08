@@ -236,9 +236,6 @@ void ModelFiducial::Update(void)
   // reset the array of detected fiducials
   fiducials.clear();
 
-#if (1)
-  // BEGIN EXPERIMENT
-
   // find two sets of fiducial-bearing models, within sensor range on
   // the two different axes
 
@@ -281,18 +278,8 @@ void ModelFiducial::Update(void)
   std::set_intersection(horiz.begin(), horiz.end(), vert.begin(), vert.end(),
                         std::inserter(nearby, nearby.end()), ModelIdLess());
 
-  //	printf( "cand sz %lu\n", nearby.size() );
-
-  // create sets sorted by x and y position
   for (Model *m : nearby)
     AddModelIfVisible(m);
-#else
-  for (Model *m : world->models_with_fiducials)
-    AddModelIfVisible(m);
-
-#endif
-
-  // find the range of fiducials within range in X
 
   Model::Update();
 }

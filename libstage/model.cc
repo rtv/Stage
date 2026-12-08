@@ -391,13 +391,6 @@ void Model::AddBlockRect(meters_t x, meters_t y, meters_t dx, meters_t dy, meter
   pts[3].y = y + dy;
 
   blockgroup.AppendBlock(pts, Bounds(0, dz));
-
-  // // Instead of unmapping and mapping everything, just the new block
-  // Block& tail = blockgroup.blocks.back();
-  // tail.Map(0);
-  // tail.Map(1);
-   
-  //Map();
 }
 
 // convert a global pose into the model's local coordinate system

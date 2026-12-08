@@ -811,8 +811,7 @@ void World::Raytrace(const Pose &gpose, // global pose
                      std::vector<RaytraceResult> &results)
 {
   // find the direction of the first ray
-  Pose raypose(gpose);
-  const double starta(fov / 2.0 - raypose.a);
+  const double starta(fov / 2.0 - gpose.a);
 
   // set up a ray to trace
   Ray ray(mod, gpose, range, func, arg, ztest);
@@ -1137,10 +1136,6 @@ void World::MapPoly(const std::vector<point_int_t> &pts, Block *block, unsigned 
       while ((cx >= 0) && (cx < REGIONWIDTH) && (cy >= 0) && (cy < REGIONWIDTH) && n > 0) {
 	assert( c != NULL );
 	
-        // if the block is not already rendered in the cell
-        // if( find (block->rendered_cells[layer].begin(),
-        // block->rendered_cells[layer].end(), c )
-        // == block->rendered_cells[layer].end() )
         c->AddBlock(block, layer);
 
         // compute the next cell index inside the region 
