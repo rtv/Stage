@@ -44,7 +44,7 @@
     - quit_time <float>\n
     Stop the simulation after this many simulated seconds have
     elapsed. In libstage, World::Update() returns true. In Stage with
-    a GUI, the simulation is paused.wo In Stage without a GUI, Stage
+    a GUI, the simulation is paused. In Stage without a GUI, Stage
     quits.
 
     - resolution <float>\n

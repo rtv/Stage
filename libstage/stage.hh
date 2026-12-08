@@ -1100,7 +1100,10 @@ should quit */
     model_callback_t cb;
     void *arg;
 
-    /** order by time. Break ties by value of Model*, then cb*.
+    /** Order by time only (the priority queue puts the earliest first).
+Ties are not broken by pointer value, which would make the order differ
+from run to run; equal-time events come out in an order fixed by the
+sequence of insertions, so runs stay reproducible.
 @param event to compare with this one. */
     bool operator<(const Event &other) const;
   };
@@ -2041,8 +2044,9 @@ allow parallel Updates(). */
 
   // model_type_t type;
   const std::string type;
-  /** The index into the world's vector of event queues. Initially
--1, to indicate that it is not on a list yet. */
+  /** The index of the world's event queue this model is updated from:
+0 is run by the main thread, 1 to the number of worker threads by the
+workers. Chosen in Startup(); 0 until then. */
   unsigned int event_queue_num;
   bool used; ///< TRUE iff this model has been returned by GetUnusedModelOfType()
 

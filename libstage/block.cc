@@ -187,13 +187,6 @@ void Block::UnMap(unsigned int layer)
   rendered_cells[layer].clear();
 }
 
-void swap(int &a, int &b)
-{
-  int tmp = a;
-  a = b;
-  b = tmp;
-}
-
 void Block::Rasterize(uint8_t *data, unsigned int width, unsigned int height, meters_t cellwidth,
                       meters_t cellheight)
 {
@@ -224,13 +217,13 @@ void Block::Rasterize(uint8_t *data, unsigned int width, unsigned int height, me
     // to mpt2
     bool steep = abs(b.y - a.y) > abs(b.x - a.x);
     if (steep) {
-      swap(a.x, a.y);
-      swap(b.x, b.y);
+      std::swap(a.x, a.y);
+      std::swap(b.x, b.y);
     }
 
     if (a.x > b.x) {
-      swap(a.x, b.x);
-      swap(a.y, b.y);
+      std::swap(a.x, b.x);
+      std::swap(a.y, b.y);
     }
 
     double dydx = (double)(b.y - a.y) / (double)(b.x - a.x);
