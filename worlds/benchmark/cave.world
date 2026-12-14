@@ -17,7 +17,7 @@ threads 7
 # configure the GUI window
 window
 (
-  size [ 1076.000 585.000 ]
+  size [ 1076 585 ]
   center [-0.464 1.570]
   rotate [ 58.500 17.500 ]
   scale 53.439 

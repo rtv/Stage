@@ -20,7 +20,7 @@ resolution 0.02
 # configure the GUI window
 window
 ( 
-  size [ 788.000 842.000 ] 
+  size [ 788 842 ] 
 
   center [ 0.240 -0.382 ] 
   rotate [ 0 0 ]

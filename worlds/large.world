@@ -16,7 +16,7 @@ resolution 0.02
 # configure the GUI window
 window
 (
-  size [ 556.000 557.000 ] # in pixels
+  size [ 556 557 ] # in pixels
   scale 28.116            
      # pixels per meter
   center [ 8.058  7.757 ]

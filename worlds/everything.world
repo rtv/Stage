@@ -12,7 +12,7 @@ include "sick.inc"
 
 window
 ( 
-  size [ 811.000 642.000 ] 
+  size [ 811 642 ] 
   center [-7.205 1.437] 
   scale 71.472 # pixels per meter
 

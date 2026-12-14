@@ -8,7 +8,7 @@ include "sick.inc"
 
 window
 ( 
-  size [ 500.000 500.000 ] 
+  size [ 500 500 ] 
   center [-0.077 -0.231] 
   rotate [ 0 0 ]
   scale 26.000 

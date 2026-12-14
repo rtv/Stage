@@ -7,7 +7,7 @@ resolution 0.02
 
 window
 ( 
-  size [ 987.000 507.000 ] 
+  size [ 987 507 ] 
   center [0.603 -0.075] 
   scale 32.588
 )

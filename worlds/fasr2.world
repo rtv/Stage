@@ -21,7 +21,7 @@ threads 2
 # configure the GUI window
 window
 ( 
-  size [ 657.000 724.000 ] 
+  size [ 657 724 ] 
 
   center [ 1.180 -7.280 ] 
   rotate [ 0 0 ]

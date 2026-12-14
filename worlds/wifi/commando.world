@@ -9,7 +9,7 @@ gui_interval 20
 
 window
 ( 
-  size [ 591.000 638.000 ] 
+  size [ 591 638 ] 
   center [-0.010 -0.040] 
   scale 0.028 
 )

@@ -20,7 +20,7 @@ quit_time 60
 # configure the GUI window
 window
 ( 
-  size [ 1020.000 724.000 ]
+  size [ 1020 724 ]
   center [-24.574 -17.333]
   rotate [ 38.000 -36.500 ]
   scale 12.611 

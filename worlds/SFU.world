@@ -15,7 +15,7 @@ threads 4
 # configure the GUI window
 window
 (
-  size [ 1276.000 756.000 ] # in pixels
+  size [ 1276 756 ] # in pixels
   scale 18.666            
   center [ 1.088  -2.167 ]
   rotate [ 0  0 ]

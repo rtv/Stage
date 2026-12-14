@@ -15,7 +15,7 @@ paused 1
 # configure the GUI window
 window
 ( 
-  size [ 678.000 730.000 ] 
+  size [ 678 730 ] 
   center [0.122 -0.386] 
   scale 31.082 
 )

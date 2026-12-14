@@ -13,7 +13,7 @@ paused 0
 # configure the GUI window
 window
 (
-  size [ 700.000 700.000 ] # in pixels
+  size [ 700 700 ] # in pixels
   scale 37.000                 # pixels per meter
   show_data 1              # 1=on 0=off
 )

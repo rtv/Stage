@@ -13,7 +13,7 @@ interval_real 20
 # configure the GUI window
 window
 ( 
-  size [ 591.000 638.000 ] 
+  size [ 591 638 ] 
   center [-0.010 -0.040] 
   scale 0.028 
 )

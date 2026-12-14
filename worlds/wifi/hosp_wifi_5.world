@@ -13,7 +13,7 @@ gui_interval 100
 gui_menu_interval 20
 
 window( 
-  size [ 900.000 484.000 ] 
+  size [ 900 484 ] 
   center [0 0] 
   scale 0.045 
 )
